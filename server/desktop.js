@@ -1,8 +1,7 @@
 import { macInstallation, launchMac } from './mac-desktop.js'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { fileURLToPath } from 'node:url'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile, mkdtemp, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { wallpaperFiles } from '../src/wallpaper-file.js'
@@ -24,25 +23,46 @@ function windowsShell() {
   return path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
 }
 
-async function windowsLayout(includeIcons) {
-  const script = fileURLToPath(new URL('../native/DesktopLayout.ps1', import.meta.url))
+async function watchWindowsLayout(folder, installation, includeIcons) {
+  const source = await readFile(new URL('../native/DesktopLayout.ps1', import.meta.url), 'utf8')
+  const marker = path.join(installation.library, '.ur-character-monitor')
+  const token = randomUUID()
+  await writeFile(marker, token)
+  const child = spawn(windowsShell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(source, 'utf16le').toString('base64')], {
+    windowsHide: true, detached: true, stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, BRICK_LIVELY_PID: String(installation.pid), BRICK_WALLPAPER_FOLDER: folder,
+      BRICK_DESKTOP_ICONS: includeIcons ? '1' : '0', BRICK_MONITOR_MARKER: marker, BRICK_MONITOR_TOKEN: token },
+  })
   try {
-    const source = await readFile(script, 'utf8')
-    const args = ['-NoProfile', '-NonInteractive', '-Command', '& {\n' + source + '\n}' + (includeIcons ? ' -IncludeIcons' : '')]
-    const { stdout } = await run(windowsShell(), args, { windowsHide:true,timeout:8500 })
-    return JSON.parse(stdout.trim())
-  } catch {
-    return null
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Desktop geometry monitor timed out.')), 15000)
+      let output = ''
+      const finish = error => { clearTimeout(timer); error ? reject(error) : resolve() }
+      child.once('error', finish)
+      child.once('exit', () => finish(new Error('Desktop geometry monitor exited.')))
+      child.stdout.on('data', chunk => {
+        output += chunk.toString()
+        if (output.includes('READY')) finish()
+      })
+    })
+  } catch (error) {
+    child.kill()
+    throw error
+  } finally {
+    child.stdout.destroy()
+    child.unref()
   }
 }
 
 async function livelyInstallation() {
   if (process.platform === 'darwin') return macInstallation()
   if (process.platform !== 'win32') throw new Error('Open the studio locally on your Mac or on Windows with Lively Wallpaper running.')
-  let executable
+  let executable, pid
   try {
-    const {stdout} = await run(windowsShell(),['-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-Process -Name Lively -ErrorAction SilentlyContinue | Select-Object -First 1).Path"],{windowsHide:true,timeout:7000})
-    executable = stdout.trim()
+    const {stdout} = await run(windowsShell(),['-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -Name Lively -ErrorAction Stop | Select-Object -First 1 -Property Path,Id | ConvertTo-Json -Compress"],{windowsHide:true,timeout:7000})
+    const processInfo = JSON.parse(stdout.trim())
+    executable = processInfo.Path
+    pid = processInfo.Id
   } catch { /* Report the same instruction when the process is unavailable. */ }
   if (!executable || path.basename(executable).toLowerCase() !== 'lively.exe') throw new Error('Start Lively Wallpaper on this PC, then try again.')
   const local = process.env.LOCALAPPDATA
@@ -58,14 +78,14 @@ async function livelyInstallation() {
     if (store && library.toLowerCase().startsWith((local+'\\Lively Wallpaper\\').toLowerCase())) library=path.join(storeLocal,path.relative(local,library))
     if (!(await stat(path.join(library,'wallpapers'))).isDirectory()) throw new Error()
   } catch { throw new Error('Open Lively and finish its library setup, then try again.') }
-  return {executable,library,layout:windowsLayout}
+  return {executable, library, pid, watch:watchWindowsLayout}
 }
 
 export async function installWallpaper(payload, installation, command = run) {
   const player = await readFile(new URL('../.generated/player.js',import.meta.url),'utf8')
-  const desktopLayout = await installation.layout?.(payload.project.desktopIcons !== false)
-  const project = { ...payload.project, desktopLayout: desktopLayout || undefined }
+  const project = { ...payload.project, desktopLayout: undefined, liveWindowsLayout: Boolean(installation.watch) }
   const files = wallpaperFiles(project,payload.title,player)
+  if (installation.watch) files['desktop-layout.js'] = '// Waiting for Explorer geometry.'
   files['thumbnail.jpg'] = Buffer.from(payload.thumbnail.split(',')[1],'base64')
   const hash = createHash('sha256').update(files['index.html']).update(files['LivelyInfo.json']).digest('hex').slice(0,24)
   const mac = installation.platform === 'darwin'
@@ -81,6 +101,10 @@ export async function installWallpaper(payload, installation, command = run) {
   } finally { await rm(temp,{recursive:true,force:true}) }
   if (mac) return launchMac(installation,hash)
   await command(installation.executable,['setwp','--file',folder],{windowsHide:true,timeout:15000})
+  if (installation.watch) {
+    try { await installation.watch(folder, installation, project.desktopIcons !== false) }
+    catch (cause) { throw new Error('Lively received the wallpaper, but desktop tracking could not start. Reopen Lively and select Set wallpaper again.', { cause }) }
+  }
 }
 
 export function desktopMiddleware(discover = livelyInstallation, install = installWallpaper) {
@@ -113,7 +137,7 @@ export function desktopMiddleware(discover = livelyInstallation, install = insta
       if (!validPayload(data)) return reply(400,{error:'Invalid wallpaper assets.'})
       await install(data,installation)
       reply(200,{sent:true,platform:installation.platform || 'win32'})
-    } catch (error) { console.error('Desktop wallpaper:',error.message); reply(500,{error:'The desktop host could not start or load the wallpaper. Check the local studio terminal and try again.'}) }
+    } catch (error) { console.error('Desktop wallpaper:',error); reply(500,{error:error.cause && installation.watch ? error.message : 'The desktop host could not start or load the wallpaper. Check the local studio terminal and try again.'}) }
     finally { busy=false }
   }
 }

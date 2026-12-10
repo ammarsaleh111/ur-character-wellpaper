@@ -86,7 +86,7 @@ app.innerHTML = `
           <span class="scene-caption" id="scene-caption"></span>
         </div>
         <div class="preview-footer">
-          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to choose a trick. Buddies can climb icons and collect stars.</span></p>
+          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to try a move. Apply locally to climb your desktop icons.</span></p>
           <span class="activity" id="activity"><i></i><span>Standing by</span></span>
         </div>
       </section>
@@ -100,8 +100,7 @@ app.innerHTML = `
             <div class="heading-icon"><h2 id="motion-heading">Cursor dodge</h2></div>
             <button class="switch" id="dodge" role="switch" aria-checked="true" aria-label="Cursor dodge"><span></span></button>
           </div>
-          <label class="check-control"><input id="playground" type="checkbox" /> Show climbable sample icons</label>
-          <label class="check-control"><input id="desktop-icons" type="checkbox" /> Use my desktop icon positions when available</label>
+          <label class="check-control"><input id="desktop-icons" type="checkbox" /> Climb my desktop icons</label>
           <label class="check-control"><input id="practice" type="checkbox" /> Practice skills automatically</label>
           <div class="motion-sliders">
             <label for="range">Distance <output for="range" id="range-value"></output>
@@ -214,7 +213,7 @@ function renderEditor() {
        `<option value="${key}" ${(character.personality || 'playful') === key ? 'selected' : ''}>${value}</option>`).join('')}</select></div>
     <div class="field"><label for="sprite-size">Size <output id="size-value">${character.size}%</output></label>
       <input type="range" id="sprite-size" min="40" max="145" value="${character.size}" /></div>
-    <div class="field"><h3>Try a skill</h3><div class="skill-buttons">${Object.entries(skills).map(([key,skill])=>`<button class="button button-small" data-skill="${key}" ${character.visible?'':'disabled'}>${skill.name}</button>`).join('')}</div></div>
+    <div class="field"><h3>Try a skill</h3><div class="skill-buttons">${Object.entries(skills).map(([key,skill])=>`<button class="button button-small" data-skill="${key}" ${key === 'climb' ? 'disabled title="Available on the installed desktop wallpaper"' : character.visible ? '' : 'disabled'}>${skill.name}</button>`).join('')}</div></div>
     <label class="check-control"><input type="checkbox" id="flip" ${character.flip ? 'checked' : ''}/> Mirror character</label>
   `
 }
@@ -227,7 +226,7 @@ function updateActivity() {
   activity.querySelector('span').textContent = skills[stageState]?.name || (stageState === 'falling' ? 'Landing' : null) || (!project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by')
   $('#preview-instruction').textContent = !active
     ? 'Add a photo or show a character from your library.'
-    : project.dodge ? 'Click a buddy to choose a trick. Buddies can climb icons and collect stars.' : 'Turn on cursor dodge to try the interaction.'
+    : project.dodge ? 'Click a buddy to try a move. Apply locally to climb your desktop icons.' : 'Turn on cursor dodge to try the interaction.'
 }
 
 function renderSettings() {
@@ -236,7 +235,6 @@ function renderSettings() {
       <span class="theme-art" style="background-image:url('${theme.image}')" aria-hidden="true">${icon('check')}</span><span>${escape(theme.name)}</span>
     </button>
   `).join('')
-  $('#playground').checked = project.playground !== false
   $('#desktop-icons').checked = project.desktopIcons !== false
   $('#practice').checked = project.practice !== false
   $('#dodge').setAttribute('aria-checked', project.dodge)
@@ -464,7 +462,7 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const control = event.target
-  const worldSetting = { practice:'practice', playground:'playground', 'desktop-icons':'desktopIcons' }[control.id]
+  const worldSetting = { practice:'practice', 'desktop-icons':'desktopIcons' }[control.id]
   if (worldSetting) {
     project[worldSetting] = control.checked
     scene.update(project)

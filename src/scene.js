@@ -1,7 +1,7 @@
 import { skills, beginSkill, skillMotion, drawEffects } from './skills.js'
 import { speak, drawSpeech } from './companion.js'
 import { projectThemes, visibleImage } from './settings.js'
-import { clamp, terrain, drawTerrain, drawStar } from './terrain.js'
+import { clamp, terrain } from './terrain.js'
 import { nearestIcon, stepBody } from './physics.js'
 
 const FRAME_MS = 1000 / 30
@@ -12,17 +12,34 @@ function loadImage(src) {
   return image
 }
 
+// Older illustrations include transparent rows under the boots. Measure each pose once.
+const paddingCache = new WeakMap()
+function solePadding(image) {
+  if (paddingCache.has(image)) return paddingCache.get(image)
+  const buffer = document.createElement('canvas')
+  buffer.width = image.naturalWidth
+  buffer.height = image.naturalHeight
+  const context = buffer.getContext('2d')
+  context.drawImage(image, 0, 0)
+  const { data } = context.getImageData(0, 0, buffer.width, buffer.height)
+  let pixel = buffer.width * buffer.height - 1
+  while (pixel >= 0 && data[pixel * 4 + 3] < 32) pixel--
+  const rows = pixel < 0 ? 0 : buffer.height - 1 - Math.floor(pixel / buffer.width)
+  const padding = rows / buffer.height
+  paddingCache.set(image, padding)
+  return padding
+}
+
 export function createScene(container, initial, report = () => {}) {
   const canvas = document.createElement('canvas')
-  const scenery = document.createElement('canvas')
   canvas.setAttribute('aria-hidden', 'true')
   container.prepend(canvas)
   const ctx = canvas.getContext('2d')
   let config, world, layout, width, height, ratio, background
-  let actors = [], pointer = null, stars = [], dust = []
+  let actors = [], pointer = null, dust = []
   let lastFrame = 0, lastPaint = 0, lastState
   let menuActor = null, menuUntil = 0, inView = true
-  let layoutSignature = '', showPlayground
+  let layoutSignature = ''
 
   const menu = document.createElement('div')
   menu.setAttribute('aria-label', 'Buddy skills')
@@ -45,37 +62,40 @@ export function createScene(container, initial, report = () => {}) {
     if (!actor.image.naturalWidth) return
     const aspect = actor.image.naturalWidth / actor.image.naturalHeight
     const scale = clamp(Number(actor.character.size) || 100, 30, 160) / 100
-    actor.h = Math.max(15, Math.min(height * 0.12, width * 0.61 / Math.max(1, actors.length) / aspect) * scale)
+    actor.h = Math.max(15, Math.min(height * 0.135, width * 0.61 / Math.max(1, actors.length) / aspect) * scale)
     actor.w = actor.h * aspect
     const floor = world.surfaces[0]
     actor.home = floor.left + (floor.right - floor.left) * (index + 1) / (actors.length + 1)
     if (actor.x == null) {
       actor.x = actor.home
-      actor.foot = Math.max(actor.h + 4, floor.top - height * 0.21)
+      actor.foot = floor.top
       actor.vx = actor.vy = 0
-      actor.ground = null
+      actor.ground = floor
       actor.action = null
     }
   }
 
   function rebuildTerrain() {
     if (!width || !config) return
-    world = { width, height, surfaces: terrain(width, height, layout, config.playground !== false) }
-    const staticCtx = scenery.getContext('2d')
-    staticCtx.setTransform(ratio, 0, 0, ratio, 0, 0)
-    staticCtx.clearRect(0, 0, width, height)
-    drawTerrain(staticCtx, world.surfaces, width, height, Boolean(layout))
-    const old = new Map(stars.map(star => [star.id, star]))
-    stars = world.surfaces.slice(1, 13).map(surface => ({
-      id: surface.id, x: (surface.left + surface.right) / 2, y: Math.max(10, surface.top - 10),
-      taken: old.get(surface.id)?.taken || 0,
-    }))
+    world = { width, height, surfaces: terrain(width, height, layout) }
+    const surfaces = new Map(world.surfaces.map(surface => [surface.id, surface]))
+    const floor = world.surfaces[0]
     for (const actor of actors) {
-      const oldTop = actor.ground?.top
-      actor.ground = world.surfaces.find(surface => surface.id === actor.ground?.id && Math.abs(surface.top - oldTop) < 2 && actor.x >= surface.left && actor.x <= surface.right)
-      actor.action = null
+      const support = surfaces.get(actor.ground?.id)
+      // A rising taskbar lifts a standing buddy. A receding edge lets it fall.
+      actor.ground = support && support.top <= actor.foot + 0.01 ? support : null
+      if (actor.ground) actor.foot = actor.ground.top
+      if (actor.foot > floor.top) {
+        actor.ground = floor
+        actor.foot = floor.top
+        actor.vy = 0
+      }
+      const target = actor.action?.icon || actor.action?.flightTarget
+      if (target && !surfaces.has(target.id)) actor.action = null
+      else if (actor.action?.icon) actor.action.icon = surfaces.get(target.id)
     }
     actors.forEach(measure)
+    if (menuActor) buttons.climb.disabled = !nearestIcon(menuActor, world)
   }
 
   function resize() {
@@ -85,10 +105,8 @@ export function createScene(container, initial, report = () => {}) {
     width = nextWidth
     height = nextHeight
     ratio = nextRatio
-    for (const layer of [canvas, scenery]) {
-      layer.width = Math.round(width * ratio)
-      layer.height = Math.round(height * ratio)
-    }
+    canvas.width = Math.round(width * ratio)
+    canvas.height = Math.round(height * ratio)
     rebuildTerrain()
     reset()
   }
@@ -109,8 +127,6 @@ export function createScene(container, initial, report = () => {}) {
   }
 
   function update(project) {
-    const changed = showPlayground !== (project.playground !== false)
-    showPlayground = project.playground !== false
     config = project
     const backdrop = project.background || projectThemes(project)[project.theme].image
     if (backdrop !== background) {
@@ -133,8 +149,7 @@ export function createScene(container, initial, report = () => {}) {
       }
       return actor
     })
-    if (changed) rebuildTerrain()
-    else if (world) actors.forEach(measure)
+    if (world) actors.forEach(measure)
     if (menuActor && !actors.includes(menuActor)) closeMenu()
   }
 
@@ -237,13 +252,6 @@ export function createScene(container, initial, report = () => {}) {
       if (pose) state = pose.key
       else if (actor.target && state === 'idle') state = 'dodging'
       else if (!actor.ground && state === 'idle') state = 'falling'
-      for (const star of stars) {
-        if (star.taken > now || Math.abs(star.x - actor.x) > actor.w * 0.53 || Math.abs(star.y - actor.foot + actor.h * 0.44) > actor.h * 0.61) continue
-        star.taken = now + 10500
-        burst(star.x, star.y, now, '#ffdb83', 10)
-        actor.stars = (actor.stars || 0) + 1
-        actor.bubble = { words: actor.stars === 1 ? 'Found a star!' : 'Stars found: ' + actor.stars, until: now + 1800 }
-      }
     }
     if (state !== lastState) {
       lastState = state
@@ -270,10 +278,11 @@ export function createScene(container, initial, report = () => {}) {
     const lying = pose?.key === 'nap' ? Math.sin(angle) : 0
     actor.y = foot - h * 0.5 + (h - w) * 0.45 * lying - bob
     ctx.save()
-    ctx.translate(x, actor.y + h * squash * 0.5)
+    ctx.translate(x, actor.y + h * (squash - breath) * 0.5)
     ctx.rotate(angle)
     ctx.scale((actor.character.flip ? -1 : 1) * (actor.facing || 1) * (1 + squash * 0.51), 1 - squash + breath)
-    ctx.drawImage(stride?.naturalWidth ? stride : actor.image, -w / 2, -h / 2, w, h)
+    const image = stride?.naturalWidth ? stride : actor.image
+    ctx.drawImage(image, -w / 2, -h / 2 + h * solePadding(image), w, h)
     ctx.restore()
   }
 
@@ -293,10 +302,6 @@ export function createScene(container, initial, report = () => {}) {
     for (let i = 0; i < steps; i++) simulate(now - (steps - i - 1) * delta * 1000 / steps, delta / steps)
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.clearRect(0, 0, width, height)
-    ctx.drawImage(scenery, 0, 0, width, height)
-    for (const star of stars) if (star.taken <= now) {
-      drawStar(ctx, star.x, star.y + Math.sin(now / 360 + star.x) * 2.5, clamp(height * 0.012, 4, 9))
-    }
     for (const actor of actors) drawBuddy(actor, now)
     dust = dust.filter(particle => now - particle.start < 470)
     for (const particle of dust) {
@@ -335,7 +340,6 @@ export function createScene(container, initial, report = () => {}) {
   window.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenu() })
   container.addEventListener('pointerleave', () => { pointer = null })
   container.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') pointer = null })
-  layout = initial.desktopLayout || null
   update(initial)
   resize()
   new ResizeObserver(resize).observe(container)

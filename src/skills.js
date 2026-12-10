@@ -7,7 +7,7 @@ export const skills = {
   dash: { name: 'Dash', duration: 470 },
   flip: { name: 'Somersault', duration: 1150 },
   flight: { name: 'Jet flight', duration: 2900 },
-  climb: { name: 'Climb', duration: 3500 },
+  climb: { name: 'Climb', duration: 5500 },
   nap: { name: 'Power nap', duration: 4200 },
   toss: { name: 'Star toss', duration: 1350 },
 }
@@ -38,7 +38,7 @@ export function skillMotion(body, now, world, dt) {
   const { key, direction, icon, center, side, flightTarget } = action
   const elapsed = now - action.start
   const unit = Math.min(world.width, world.height)
-  const pose = { key, vx: 0, lift: 0, tilt: 0, squash: 0, elapsed }
+  const pose = { key, direction, vx: 0, lift: 0, tilt: 0, squash: 0, elapsed }
 
   if (elapsed < 115 && ['jump', 'double', 'flip', 'flight'].includes(key)) {
     pose.squash = 0.18 * Math.sin(elapsed / 115 * Math.PI)
@@ -75,18 +75,32 @@ export function skillMotion(body, now, world, dt) {
   }
   if (key === 'climb') {
     pose.vx = clamp((side - body.x) * 8, -unit * 0.75, unit * 0.75)
-    if (action.grabbed || Math.abs(body.x - side) < Math.max(7, body.w * 0.24)) {
+    const nearSide = Math.abs(body.x - side) < Math.max(7, body.w * 0.24)
+    const handY = body.foot - body.h * 0.7
+    if (!action.grabbed && nearSide && handY > icon.bottom) {
+      // Cross the gap under a real icon under jet power before grabbing its edge.
+      pose.lift = gravity(world) * 1.8
+      pose.thrust = true
+    } else if (action.grabbed || (nearSide && handY <= icon.bottom)) {
       action.grabbed = true
       pose.climbing = true
       body.ground = null
       body.vx = body.vy = 0
-      // Move up the side, then pull the feet over the lip before walking onto it.
-      body.foot = Math.max(icon.top, body.foot - unit * 0.9 * dt)
-      const goalX = body.foot <= icon.top + 0.1 ? center : side
+      // If the icon touches the top of the screen, hang from its side, then drop.
+      const hasHeadroom = icon.top >= body.h + 3
+      const grip = hasHeadroom ? icon.top : Math.max(body.h + 3, icon.top + body.h * 0.7)
+      body.foot = Math.max(grip, body.foot - unit * 0.9 * dt)
+      const overLip = body.foot <= grip + 0.1
+      const goalX = overLip && hasHeadroom ? center : side
       body.x += clamp(goalX - body.x, -unit * 0.73 * dt, unit * 0.73 * dt)
-      if (body.foot <= icon.top + 0.1 && Math.abs(body.x - center) < 2) {
-        body.ground = icon
-        pose.finished = true
+      if (overLip && Math.abs(body.x - goalX) < 2) {
+        if (hasHeadroom) {
+          body.ground = icon
+          pose.finished = true
+        } else {
+          action.hangSince ??= now
+          pose.finished = now - action.hangSince >= 500
+        }
       }
     }
   }
