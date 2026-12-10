@@ -1,7 +1,7 @@
 {
   "name": "ur-character-wellpaper",
   "version": "1.0.0",
-  "description": "Make interactive 2D space wallpapers from full-body photos.",
+  "description": "Create personalized, AI-assisted brick buddies for interactive desktop wallpapers.",
   "scripts": {
     "dev": "node scripts/build-player.mjs && vite",
     "build": "node scripts/build-player.mjs && vite build",

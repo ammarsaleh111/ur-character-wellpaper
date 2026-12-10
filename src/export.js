@@ -15,7 +15,7 @@ export async function downloadWallpaper(project) {
   const playerProject = {
     ...project, background,
     characters: project.characters.filter(character => character.visible).map(character => ({
-      id: character.id, visible: true, size: character.size, style: character.style,
+      id: character.id, name: character.name, personality: character.personality, visible: true, size: character.size, strides: character.strides,
       flip: character.flip, sprite: visibleImage(character),
     })),
   }

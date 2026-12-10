@@ -10,10 +10,10 @@ function database() {
   return connection
 }
 
-export async function readStudio() {
+export async function readStudio(key) {
   const db = await database()
   return new Promise((resolve, reject) => {
-    const request = db.transaction('studio').objectStore('studio').get('space-project')
+    const request = db.transaction('studio').objectStore('studio').get(key)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
@@ -23,7 +23,7 @@ export async function saveStudio(data) {
   const db = await database()
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('studio', 'readwrite')
-    transaction.objectStore('studio').put(data, 'space-project')
+    transaction.objectStore('studio').put(data, 'brick-project')
     transaction.oncomplete = resolve
     transaction.onabort = () => reject(transaction.error)
   })

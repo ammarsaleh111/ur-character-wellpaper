@@ -2,6 +2,7 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import './styles.css'
 import { icon } from './icons.js'
+import { baseLook, illustrate } from './figure.js'
 import { createScene } from './scene.js'
 import { initialProject, makeCharacter, themes, visibleImage } from './settings.js'
 import { readStudio, saveStudio } from './storage.js'
@@ -14,10 +15,14 @@ const escape = value => String(value).replace(/[&<>"']/g, char => ({
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max))
 const initial = initialProject()
 let project = initial
-let selectedId = null
+let selectedId = initial.characters[0].id
 let scene
 let stageState = 'idle'
 let uploadTarget = null
+let artistAvailable = false
+let uploadMode = 'local'
+let generationController
+fetch('./api/buddy').then(response => response.json()).then(data => { artistAvailable = data.enabled === true }).catch(() => {})
 let uploadSequence = 0
 let modalType
 let actionId
@@ -40,8 +45,8 @@ app.innerHTML = `
 <main class="shell">
   <div class="page-heading">
     <div>
-      <h1>Space Studio</h1>
-      <p>Turn full-body photos into 2D characters for your own living space scene.</p>
+      <h1>Brick Studio</h1>
+      <p>Create a brick buddy from your photo. Give it a personality and a world to call home.</p>
     </div>
     <span class="save-indicator" id="save-indicator" role="status" hidden></span>
   </div>
@@ -50,10 +55,11 @@ app.innerHTML = `
       <section class="panel character-panel" aria-labelledby="chars-heading">
         <div class="panel-heading">
           <div class="heading-icon">${icon('users')}<h2 id="chars-heading">Characters</h2></div>
-          <button class="button button-small" id="add-character">${icon('plus')} Add</button>
+
         </div>
         <div class="character-list" id="character-list"></div>
         <div class="library-count" id="library-count"></div>
+        <button class="create-figure button" id="add-character">${icon('imagePlus')} Create from a photo</button>
       </section>
       <section class="panel appearance-panel" aria-labelledby="appearance-heading">
         <div class="panel-heading">
@@ -76,13 +82,13 @@ app.innerHTML = `
           <span class="scene-caption" id="scene-caption"></span>
         </div>
         <div class="preview-footer">
-          <p>${icon('cursor')} <span id="preview-instruction">Move your cursor near a character to make it run.</span></p>
+          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to say hello. Move close to start a chase.</span></p>
           <span class="activity" id="activity"><i></i><span>Standing by</span></span>
         </div>
       </section>
       <div class="stage-settings">
         <section class="panel scene-panel" aria-labelledby="scene-heading">
-          <div class="panel-heading"><div class="heading-icon"><h2 id="scene-heading">Space backgrounds</h2></div></div>
+          <div class="panel-heading"><div class="heading-icon"><h2 id="scene-heading">Wallpaper worlds</h2></div></div>
           <div class="theme-list" id="themes" aria-label="Wallpaper scene"></div>
         </section>
         <section class="panel motion-panel" aria-labelledby="motion-heading">
@@ -154,12 +160,17 @@ function renderLibrary() {
     <div class="character-row${character.id === selectedId ? ' selected' : ''}">
       <button class="character-select" type="button" data-select="${character.id}" aria-pressed="${character.id === selectedId}">
         ${characterAvatar(character)}
-        <span><strong>${escape(character.name)}</strong><small>2D character</small></span>
+        <span><strong>${escape(character.name)}</strong><small>${character.sample ? 'Sample brick figure' : character.generated ? 'AI-drawn buddy' : 'Personal brick figure'}</small></span>
       </button>
       <button class="icon-button visibility-button" data-visibility="${character.id}" ${attrs(`Show ${character.name} on wallpaper`)} aria-pressed="${character.visible}">${icon(character.visible ? 'eye' : 'eyeOff')}</button>
     </div>
-  `).join('') : `<button class="photo-upload" id="first-upload"><span class="upload-icon">${icon('imagePlus')}</span><strong>Upload a full-body photo</strong><small>JPG, PNG or WebP</small></button><p class="field-note">Use a head-to-toe photo to keep your shape and outfit.</p>`
+  `).join('') : ''
   $('#library-count').innerHTML = `<i class="${count ? 'active' : ''}"></i> ${count} on wallpaper`
+}
+
+function lookSelect(key, label, options, look) {
+  return `<label>${label}<select id="look-${key}" data-look="${key}">${Object.entries(options).map(([value,name]) =>
+    `<option value="${value}" ${look[key] === value ? 'selected' : ''}>${name}</option>`).join('')}</select></label>`
 }
 
 function renderEditor() {
@@ -174,14 +185,24 @@ function renderEditor() {
     return
   }
   editor.innerHTML = `
-    <div class="sprite-thumb"><img src="${visibleImage(character)}" alt="Selected character" /></div>
-    <button class="button button-small replace-image" id="replace-photo">${icon('upload')} Replace body image</button>
-    <div class="field"><label for="sprite-style">Character style</label>
-      <select id="sprite-style">${[['natural','Natural cutout'],['sticker','Sticker outline'],['pixel','Pixel sprite']].map(([key,label]) => `<option value="${key}" ${character.style === key ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+
+    <button class="button button-small replace-image" id="replace-photo">${icon('upload')} Change reference photo</button>
+    ${character.generated ? '' : `    <div class="look-controls">
+      ${lookSelect('hairstyle', 'Hair', {wave:'Side sweep', crop:'Short crop', curls:'Curls', long:'Long waves', bald:'Bare stud'}, character.look)}
+      ${lookSelect('outfit', 'Outfit', {jacket:'Jacket', tee:'Pocket tee', hoodie:'Hoodie', stripes:'Striped top'}, character.look)}
+      ${lookSelect('build', 'Build', {slim:'Slim', classic:'Classic', broad:'Broad'}, character.look)}
+      ${lookSelect('facialHair', 'Facial hair', {none:'Clean shaven', moustache:'Moustache', beard:'Short beard'}, character.look)}
+      ${lookSelect('eyewear', 'Eyewear', {none:'None', glasses:'Glasses'}, character.look)}
+    </div>
+    <div class="palette-controls">${Object.entries({skin:'Skin',hair:'Hair',shirt:'Top',trousers:'Legs',accent:'Trim'}).map(([key,name]) =>
+      `<label>${name}<input aria-label="${name} color" type="color" id="color-${key}" data-look="${key}" value="${character.look[key]}" /></label>`).join('')}</div>
+`}
+    <div class="field"><label for="personality">Buddy personality</label>
+      <select id="personality">${Object.entries({playful:'Playful',calm:'Calm',bold:'Bold',quiet:'Quiet'}).map(([key,value]) =>
+       `<option value="${key}" ${(character.personality || 'playful') === key ? 'selected' : ''}>${value}</option>`).join('')}</select></div>
     <div class="field"><label for="sprite-size">Size <output id="size-value">${character.size}%</output></label>
       <input type="range" id="sprite-size" min="40" max="145" value="${character.size}" /></div>
     <label class="check-control"><input type="checkbox" id="flip" ${character.flip ? 'checked' : ''}/> Mirror character</label>
-    ${character.cutout ? `<label class="check-control"><input type="checkbox" id="original" ${character.useOriginal ? 'checked' : ''}/> Use original image</label>` : '<p class="field-note">Original image in use. A transparent PNG also works as a cutout.</p>'}
   `
 }
 
@@ -193,7 +214,7 @@ function updateActivity() {
   activity.querySelector('span').textContent = !project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by'
   $('#preview-instruction').textContent = !active
     ? 'Add a photo or show a character from your library.'
-    : project.dodge ? 'Move your cursor near a character to make it run.' : 'Turn on cursor dodge to try the interaction.'
+    : project.dodge ? 'Click a buddy to say hello. Move close to start a chase.' : 'Turn on cursor dodge to try the interaction.'
 }
 
 function renderSettings() {
@@ -241,6 +262,15 @@ function openDialog(title, content) {
     <div class="dialog-heading"><h2 id="dialog-title">${title}</h2><button class="icon-button" data-close ${attrs('Close dialog')}>${icon('close')}</button></div>
     ${content}`
   if (!dialog.open) dialog.showModal()
+}
+
+function chooseArtist() {
+  openDialog('Create your buddy', `
+    <p class="dialog-description">Choose a clear photo of one person. A full-body shot gives the artist their outfit and shoes as well as their face.</p>
+    <div class="artist-choice"><strong>On-device illustrator</strong><p>Local vision models read your features and outfit to draw a customizable brick figure.</p>
+    <button class="button button-secondary" id="choose-local">${icon('imagePlus')} Choose photo</button></div>
+    <div class="artist-choice"><strong>Generative pixel artist</strong><p>Send your photo to OpenAI to draw a unique buddy and two matching running poses. Uses your API account’s image-generation billing.</p>
+    ${artistAvailable ? '<button class="button button-primary" id="choose-ai">Choose photo for AI artist</button>' : '<p class="field-note">To enable the artist locally, set <code>OPENAI_API_KEY</code> in <code>.env.local</code>, then restart the studio.</p>'}</div>`)
 }
 
 function nameDialog() {
@@ -298,9 +328,8 @@ app.addEventListener('click', async event => {
   const character = selectedCharacter()
   switch (button.id) {
     case 'add-character':
-    case 'first-upload':
       uploadTarget = null
-      input.click()
+      chooseArtist()
       break
     case 'rename-character':
       nameDialog()
@@ -320,6 +349,12 @@ app.addEventListener('click', async event => {
       break
     case 'replace-photo':
       uploadTarget = selectedId
+      chooseArtist()
+      break
+    case 'choose-ai':
+    case 'choose-local':
+      uploadMode = button.id === 'choose-ai' ? 'ai' : 'local'
+      dialog.close()
       input.click()
       break
     case 'dodge':
@@ -390,11 +425,16 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const control = event.target
-  const patch = { 'sprite-style': { style: control.value }, flip: { flip: control.checked }, original: { useOriginal: control.checked } }[control.id]
-  if (patch) {
-    updateCharacter(selectedId, patch)
-    $('#' + control.id)?.focus()
-  }
+  if (control.dataset.look) {
+    const look = { ...selectedCharacter().look, [control.dataset.look]: control.value }
+    updateCharacter(selectedId, illustrate(look))
+  } else if (control.id === 'personality') {
+    updateCharacter(selectedId, {personality:control.value})
+  } else if (control.id === 'flip') {
+    updateCharacter(selectedId, { flip: control.checked })
+  } else return
+  $('#' + control.id)?.focus()
+
 })
 
 input.addEventListener('change', async () => {
@@ -404,29 +444,32 @@ input.addEventListener('change', async () => {
   const target = uploadTarget
   const sequence = ++uploadSequence
   modalType = 'loading'
-  openDialog('Creating your character', '<p class="dialog-description"><span class="spinner"></span> Separating the person from the background on this device…</p>')
+  generationController = new AbortController()
+  openDialog('Creating your character', uploadMode === 'ai' ? '<p class="dialog-description"><span class="spinner"></span> The AI artist is drawing your buddy and its run cycle. This can take a few minutes.</p>' : '<p class="dialog-description"><span class="spinner"></span> Reading hair, face proportions and clothing colors, then drawing the figure…</p>')
   try {
-    const { loadBody } = await import('./photo.js')
-    const image = await loadBody(file)
+    const image = uploadMode === 'ai'
+      ? await (await import('./ai-buddy.js')).generateBuddy(file, generationController.signal)
+      : { ...(await (await import('./photo.js')).loadBody(file)), generated:false }
     if (sequence !== uploadSequence || !dialog.open || modalType !== 'loading') return
-    if (target) updateCharacter(target, { ...image, useOriginal: false })
+    if (target) updateCharacter(target, { ...image, sample: false })
     else {
       const character = makeCharacter(file.name.replace(/\.[^.]+$/, '').slice(0, 42) || 'My character', image)
+      if (project.characters.every(item => item.sample)) project.characters.forEach(item => { item.visible = false })
       project.characters.push(character)
       selectedId = character.id
       refresh()
       persist()
     }
     dialog.close()
-  } catch {
+  } catch (error) {
     if (sequence === uploadSequence && modalType === 'loading') {
       dialog.close()
-      toast('Could not read the body image. Try a JPG, PNG, or WebP.')
+      toast(uploadMode === 'ai' ? (error.message || 'Could not generate the buddy.') : error.message === 'No person found' ? 'Try a clear photo of one person, with their face and outfit visible.' : 'Could not draw this photo. Try again with a JPG, PNG, or WebP.')
     }
   }
 })
 dialog.addEventListener('close', () => {
-  if (!dialog.open) { modalType = null; uploadSequence++ }
+  if (!dialog.open) { generationController?.abort(); modalType = null; uploadSequence++ }
 })
 
 document.addEventListener('fullscreenchange', () => {
@@ -438,10 +481,24 @@ document.addEventListener('fullscreenchange', () => {
 })
 
 try {
-  const saved = await readStudio()
+  const saved = await readStudio('brick-project') ?? await readStudio('space-project')
   if (saved?.project?.characters) {
     project = saved.project
-    selectedId = saved.selectedId
+    selectedId = saved.selectedId ?? project.characters[0]?.id
+    const legacy = project.characters.filter(character => !character.look && !character.generated)
+    if (legacy.length) {
+      openDialog('Updating your figures', '<p class="dialog-description">Drawing brick figures from the photos in your library…</p>')
+      const { illustratePhoto } = await import('./photo.js')
+      for (const character of legacy) {
+        try {
+          Object.assign(character, await illustratePhoto(character.original || character.sprite))
+        } catch {
+          Object.assign(character, illustrate(baseLook))
+          toast('A saved photo could not be read. Use Change reference photo to personalize its figure.')
+        }
+      }
+      dialog.close()
+    }
   }
   markStorage(true)
 } catch {

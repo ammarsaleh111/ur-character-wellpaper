@@ -535,3 +535,18 @@ body { background: radial-gradient(ellipse at 65% 0%, #221c30 0%, #111016 52%); 
 #size-value { color: var(--muted); }
 .avatar-photo img { object-fit: contain; }
 .brand-mark svg { width: 21px; height: 21px; }
+
+.create-figure { margin-top: 12px; width: 100%; color: #e8d8ff; background: #30243e; border-color: #53415f; }
+.create-figure:hover { background: #40304f; }
+.look-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+.look-controls label, .palette-controls label { display: grid; gap: 5px; font-size: 11px; color: #d5cede; }
+.palette-controls { display: flex; justify-content: space-between; margin-top: 14px; }
+.palette-controls input { width: 31px; height: 31px; border: 1px solid #514c5c; background: #201c26; padding: 2px; border-radius: 7px; cursor: pointer; }
+.palette-controls input::-webkit-color-swatch-wrapper { padding: 1px; }
+.palette-controls input::-webkit-color-swatch { border: none; border-radius: 4px; }
+.theme-list { row-gap: 11px; }
+.scene-panel .theme-art { height: clamp(45px, 5.2vw, 76px); }
+.artist-choice { padding: 12px; margin-top: 12px; border: 1px solid #44394f; border-radius: 10px; background: #25202f; }
+.artist-choice strong { font-size: 14px; }
+.artist-choice p { color: #bdb1c9; font-size: 12px; line-height: 1.5; margin: 6px 0 9px; }
+.artist-choice code { color: #e1cbff; }
