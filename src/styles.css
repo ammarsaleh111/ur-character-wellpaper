@@ -513,3 +513,25 @@ input[type="range"]:disabled { opacity: 0.48; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .switch span { transition: none; }
 }
+
+/* Space studio */
+body { background: radial-gradient(ellipse at 65% 0%, #221c30 0%, #111016 52%); }
+.stage::before { display: none; }
+.scene-caption { position: absolute; bottom: 16px; left: 18px; padding: 5px 11px; border-radius: 20px; background: #0d0b21aa; color: white; font-weight: 600; font-size: 12px; pointer-events: none; }
+.stage-settings { display: block; }
+.theme-art { height: clamp(48px, 6vw, 83px); background-size: cover; background-position: center; }
+.theme-art::before { display: none; }
+.theme-button { gap: 5px; font-size: 12px; }
+.theme-button[aria-pressed="true"] .theme-art { border: 2px solid var(--accent); }
+.theme-art svg { background: #16101dcc; border-radius: 100%; width: 18px; height: 18px; padding: 3px; }
+.character-panel .photo-upload { min-height: 150px; gap: 6px; }
+.character-panel .upload-icon { width: 42px; height: 42px; border-radius: 14px; }
+.character-panel .upload-icon svg { width: 22px; height: 22px; }
+.character-panel .photo-upload strong { font-size: 14px; }
+.sprite-thumb { display: grid; place-items: center; height: 92px; margin: 10px 0; border-radius: 8px; background: radial-gradient(ellipse, #423453, #221d2d); }
+.sprite-thumb img { max-height: 86px; max-width: 95%; }
+.check-control { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; }
+.check-control input { accent-color: var(--accent); }
+#size-value { color: var(--muted); }
+.avatar-photo img { object-fit: contain; }
+.brand-mark svg { width: 21px; height: 21px; }

@@ -3,7 +3,7 @@ import '@fontsource-variable/space-grotesk'
 import './styles.css'
 import { icon } from './icons.js'
 import { createScene } from './scene.js'
-import { initialProject, makeCharacter, themes, outfits, skinTones, hairColors, hairStyles } from './settings.js'
+import { initialProject, makeCharacter, themes, visibleImage } from './settings.js'
 import { readStudio, saveStudio } from './storage.js'
 
 const app = document.querySelector('#app')
@@ -14,20 +14,18 @@ const escape = value => String(value).replace(/[&<>"']/g, char => ({
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max))
 const initial = initialProject()
 let project = initial
-let selectedId = initial.characters[0].id
+let selectedId = null
 let scene
 let stageState = 'idle'
-let uploadId
-let pendingPhoto
-let pendingImage
-let photoTools
+let uploadTarget = null
+let uploadSequence = 0
 let modalType
 let actionId
 let saving
 let storageAvailable = true
 let toastTimer
 
-const logo = `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M12 14v-4h4v4m4 0v-4h4v4M9 14h18v12H9z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 19v2m8-2v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
+const logo = icon('monitor')
 
 app.innerHTML = `
 <header class="site-header">
@@ -42,8 +40,8 @@ app.innerHTML = `
 <main class="shell">
   <div class="page-heading">
     <div>
-      <h1>Wallpaper Studio</h1>
-      <p>Build your cast of brick characters and bring your desktop to life.</p>
+      <h1>Space Studio</h1>
+      <p>Turn full-body photos into 2D characters for your own living space scene.</p>
     </div>
     <span class="save-indicator" id="save-indicator" role="status" hidden></span>
   </div>
@@ -74,10 +72,8 @@ app.innerHTML = `
             <button class="icon-button" id="expand-preview" aria-label="Enter full screen" title="Enter full screen">${icon('expand')}</button>
           </div>
         </div>
-        <div class="stage" id="stage" aria-label="Interactive 3D wallpaper preview">
-          <div class="stage-glow"></div>
-          <div class="stage-corner stage-corner-top"></div><div class="stage-corner stage-corner-bottom"></div>
-          <div class="stage-empty" id="stage-empty" hidden>${icon('users')}<strong>Add characters to the wallpaper</strong><span>Use the eye icon in your library to show a character.</span></div>
+        <div class="stage" id="stage" aria-label="Interactive 2D wallpaper preview">
+          <span class="scene-caption" id="scene-caption"></span>
         </div>
         <div class="preview-footer">
           <p>${icon('cursor')} <span id="preview-instruction">Move your cursor near a character to make it run.</span></p>
@@ -86,7 +82,7 @@ app.innerHTML = `
       </section>
       <div class="stage-settings">
         <section class="panel scene-panel" aria-labelledby="scene-heading">
-          <div class="panel-heading"><div class="heading-icon"><h2 id="scene-heading">Scene</h2></div></div>
+          <div class="panel-heading"><div class="heading-icon"><h2 id="scene-heading">Space backgrounds</h2></div></div>
           <div class="theme-list" id="themes" aria-label="Wallpaper scene"></div>
         </section>
         <section class="panel motion-panel" aria-labelledby="motion-heading">
@@ -112,6 +108,7 @@ app.innerHTML = `
 <div class="toast" id="toast" role="status" hidden></div>
 `
 
+$('.sidebar').append($('.motion-panel'))
 const dialog = $('#dialog')
 const input = $('#photo-input')
 const editor = $('#character-editor')
@@ -148,9 +145,7 @@ function persist() {
 }
 
 function characterAvatar(character) {
-  return character.photo
-    ? `<span class="avatar avatar-photo"><img alt="" src="${escape(character.photo.source)}" /></span>`
-    : `<span class="avatar" style="--avatar-outfit:${character.outfit};--avatar-skin:${character.skin};--avatar-hair:${character.hair}" aria-hidden="true"><i class="avatar-body"></i><i class="avatar-head${character.hairstyle === 'none' ? ' bald' : ''}"></i></span>`
+  return `<span class="avatar avatar-photo"><img alt="" src="${visibleImage(character)}" /></span>`
 }
 
 function renderLibrary() {
@@ -159,23 +154,17 @@ function renderLibrary() {
     <div class="character-row${character.id === selectedId ? ' selected' : ''}">
       <button class="character-select" type="button" data-select="${character.id}" aria-pressed="${character.id === selectedId}">
         ${characterAvatar(character)}
-        <span><strong>${escape(character.name)}</strong><small>${character.photo ? 'Photo character' : 'Brick character'}</small></span>
+        <span><strong>${escape(character.name)}</strong><small>2D character</small></span>
       </button>
       <button class="icon-button visibility-button" data-visibility="${character.id}" ${attrs(`Show ${character.name} on wallpaper`)} aria-pressed="${character.visible}">${icon(character.visible ? 'eye' : 'eyeOff')}</button>
     </div>
-  `).join('') : '<p class="empty-library">Add a character to get started.</p>'
+  `).join('') : `<button class="photo-upload" id="first-upload"><span class="upload-icon">${icon('imagePlus')}</span><strong>Upload a full-body photo</strong><small>JPG, PNG or WebP</small></button><p class="field-note">Use a head-to-toe photo to keep your shape and outfit.</p>`
   $('#library-count').innerHTML = `<i class="${count ? 'active' : ''}"></i> ${count} on wallpaper`
-}
-
-function swatches(options, key, current) {
-  return `<div class="swatches">${options.map(([color, label]) => `
-    <button class="swatch" style="--swatch:${color}" data-attribute="${key}" data-value="${color}" aria-pressed="${current === color}" ${attrs(label)}>
-      ${current === color ? icon('check') : ''}
-    </button>`).join('')}</div>`
 }
 
 function renderEditor() {
   const character = selectedCharacter()
+  $('.appearance-panel').hidden = !character
   $('#edit-actions').innerHTML = character ? `
     <button class="icon-button" id="rename-character" ${attrs('Rename character')}>${icon('pencil')}</button>
     <button class="icon-button danger" id="delete-character" ${attrs('Delete character')}>${icon('trash')}</button>
@@ -184,30 +173,15 @@ function renderEditor() {
     editor.innerHTML = '<p class="empty-editor">Select a character to customize it.</p>'
     return
   }
-  const photo = character.photo
   editor.innerHTML = `
-    <div class="field photo-field">
-      <h3>Face photo</h3>
-      ${photo ? `
-        <div class="photo-attached">
-          <img src="${escape(photo.source)}" alt="" />
-          <div><strong>Photo applied</strong><button class="text-button" id="adjust-photo">Adjust crop</button></div>
-          <button class="icon-button" id="replace-photo" ${attrs('Replace photo')}>${icon('upload')}</button>
-          <button class="icon-button" id="remove-photo" ${attrs('Remove photo')}>${icon('close')}</button>
-        </div>` : `
-        <button class="photo-upload" id="upload-photo">
-          <span class="upload-icon">${icon('imagePlus')}</span>
-          <strong>Upload a portrait</strong><small>JPG, PNG, or WebP</small>
-        </button>`}
-      <p class="field-note">${photo ? 'Your photo stays on this device.' : 'Use a clear, front-facing photo for the best fit.'}</p>
-    </div>
-    <div class="field"><h3>Outfit color</h3>${swatches(outfits, 'outfit', character.outfit)}</div>
-    <div class="field"><h3>Skin tone</h3>${swatches(skinTones.map((color, index) => [color, `Skin tone ${index + 1}`]), 'skin', character.skin)}</div>
-    <div class="field hair-field">
-      <label for="hair-style">Hair style</label>
-      <select id="hair-style">${hairStyles.map(([value, name]) => `<option value="${value}" ${character.hairstyle === value ? 'selected' : ''}>${name}</option>`).join('')}</select>
-      ${character.hairstyle !== 'none' ? `<h3 class="hair-color-label">Hair color</h3>${swatches(hairColors.map((color, index) => [color, `Hair color ${index + 1}`]), 'hair', character.hair)}` : ''}
-    </div>
+    <div class="sprite-thumb"><img src="${visibleImage(character)}" alt="Selected character" /></div>
+    <button class="button button-small replace-image" id="replace-photo">${icon('upload')} Replace body image</button>
+    <div class="field"><label for="sprite-style">Character style</label>
+      <select id="sprite-style">${[['natural','Natural cutout'],['sticker','Sticker outline'],['pixel','Pixel sprite']].map(([key,label]) => `<option value="${key}" ${character.style === key ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+    <div class="field"><label for="sprite-size">Size <output id="size-value">${character.size}%</output></label>
+      <input type="range" id="sprite-size" min="40" max="145" value="${character.size}" /></div>
+    <label class="check-control"><input type="checkbox" id="flip" ${character.flip ? 'checked' : ''}/> Mirror character</label>
+    ${character.cutout ? `<label class="check-control"><input type="checkbox" id="original" ${character.useOriginal ? 'checked' : ''}/> Use original image</label>` : '<p class="field-note">Original image in use. A transparent PNG also works as a cutout.</p>'}
   `
 }
 
@@ -218,14 +192,14 @@ function updateActivity() {
   activity.classList.toggle('running', stageState === 'dodging' && project.dodge)
   activity.querySelector('span').textContent = !project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by'
   $('#preview-instruction').textContent = !active
-    ? 'Choose characters from your library to see them here.'
+    ? 'Add a photo or show a character from your library.'
     : project.dodge ? 'Move your cursor near a character to make it run.' : 'Turn on cursor dodge to try the interaction.'
 }
 
 function renderSettings() {
   $('#themes').innerHTML = Object.entries(themes).map(([key, theme]) => `
-    <button class="theme-button" style="--theme-base:${theme.base};--theme-glow:${theme.glow};--theme-accent:${theme.accent}" data-theme="${key}" aria-pressed="${project.theme === key}">
-      <span class="theme-art" aria-hidden="true"><i></i>${icon('check')}</span><span>${theme.name}</span>
+    <button class="theme-button"  data-theme="${key}" aria-pressed="${project.theme === key}">
+      <span class="theme-art" style="background-image:url('${theme.image}')" aria-hidden="true">${icon('check')}</span><span>${theme.name}</span>
     </button>
   `).join('')
   $('#dodge').setAttribute('aria-checked', project.dodge)
@@ -240,8 +214,8 @@ function renderSettings() {
 
 function renderPreview() {
   scene?.update(project)
-  $('#stage-empty').hidden = visibleCharacters().length > 0 || !scene
-  $('#export').disabled = visibleCharacters().length === 0
+  $('#scene-caption').textContent = themes[project.theme].name
+  $('#export').disabled = false
   updateActivity()
 }
 
@@ -269,60 +243,16 @@ function openDialog(title, content) {
   if (!dialog.open) dialog.showModal()
 }
 
-function nameDialog(type) {
-  modalType = type
-  const adding = type === 'add'
-  const character = selectedCharacter()
-  actionId = character?.id
-  openDialog(adding ? 'Add a character' : 'Rename character', `
-    <form id="name-form">
-      <label class="form-label" for="character-name">Character name</label>
-      <input class="text-input" id="character-name" name="name" value="${adding ? '' : escape(character.name)}" placeholder="e.g. Desktop me" maxlength="42" autocomplete="off" required autofocus />
-      <div class="dialog-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button class="button button-primary" type="submit">${adding ? 'Create character' : 'Save name'}</button></div>
-    </form>
-  `)
-  $('#character-name').focus()
-  if (!adding) $('#character-name').select()
-}
-
-async function showPhotoEditor(photo, message) {
-  const editorTools = await (photoTools ??= import('./photo.js'))
-  const image = await editorTools.loadImage(photo.source)
-  if (!project.characters.some(character => character.id === uploadId)) return
-  modalType = 'photo'
-  pendingPhoto = photo
-  pendingImage = image
-  openDialog('Frame the face', `
-    <p class="dialog-description">${message}</p>
-    <div class="crop-editor">
-      <canvas id="crop-preview" width="240" height="240" aria-label="Portrait crop preview"></canvas>
-      <div class="crop-controls">
-        <label>Horizontal position <input id="crop-x" type="range" min="0" max="100" step="0.1" value="${photo.framing.x}" /></label>
-        <label>Vertical position <input id="crop-y" type="range" min="0" max="100" step="0.1" value="${photo.framing.y}" /></label>
-        <label>Zoom <input id="crop-zoom" type="range" min="1" max="12" step="0.01" value="${Math.max(1, photo.framing.zoom)}" /></label>
-      </div>
-    </div>
-    <div class="dialog-actions"><button class="button button-secondary" data-close>Cancel</button><button class="button button-primary" id="apply-photo">${icon('check')} Apply photo</button></div>
-  `)
-  renderCrop()
-}
-
-function renderCrop() {
-  for (const key of ['x', 'y', 'zoom']) {
-    const slider = $('#crop-' + key)
-    pendingPhoto.framing[key] = Number(slider.value)
-    const percent = (slider.value - slider.min) / (slider.max - slider.min) * 100
-    slider.style.setProperty('--position', percent + '%')
-  }
-  photoTools.then(tools => {
-    const canvas = $('#crop-preview')
-    if (canvas && pendingImage) tools.drawCrop(canvas, pendingImage, pendingPhoto.framing)
-  })
+function nameDialog() {
+  actionId = selectedId
+  openDialog('Rename character', `<form id="name-form"><label class="form-label" for="character-name">Character name</label>
+    <input class="text-input" id="character-name" value="${escape(selectedCharacter().name)}" maxlength="42" required autofocus/>
+    <div class="dialog-actions"><button type="button" class="button button-secondary" data-close>Cancel</button><button class="button button-primary">Save name</button></div></form>`)
+  $('#character-name').select()
 }
 
 function showExport() {
   const count = visibleCharacters().length
-  if (!count) return
   modalType = 'export'
   openDialog('Export wallpaper', `
     <p class="dialog-description">Download a self-contained HTML wallpaper with ${count} ${count === 1 ? 'character' : 'characters'}, your scene, and cursor settings.</p>
@@ -337,7 +267,7 @@ function showExport() {
 app.addEventListener('click', async event => {
   const button = event.target.closest('button')
   if (!button) return
-  const { select, visibility, attribute, value, theme, close } = button.dataset
+  const { select, visibility, theme, close } = button.dataset
   if (close !== undefined) { dialog.close(); return }
   if (select) {
     selectedId = select
@@ -356,11 +286,6 @@ app.addEventListener('click', async event => {
     persist()
     return
   }
-  if (attribute) {
-    updateCharacter(selectedId, { [attribute]: value })
-    document.querySelector(`[data-attribute="${attribute}"][data-value="${value}"]`)?.focus()
-    return
-  }
   if (theme) {
     project.theme = theme
     renderSettings()
@@ -373,10 +298,12 @@ app.addEventListener('click', async event => {
   const character = selectedCharacter()
   switch (button.id) {
     case 'add-character':
-      nameDialog('add')
+    case 'first-upload':
+      uploadTarget = null
+      input.click()
       break
     case 'rename-character':
-      nameDialog('rename')
+      nameDialog()
       break
     case 'delete-character':
       modalType = 'delete'
@@ -391,26 +318,10 @@ app.addEventListener('click', async event => {
       refresh()
       persist()
       break
-    case 'upload-photo':
     case 'replace-photo':
-      uploadId = selectedId
+      uploadTarget = selectedId
       input.click()
       break
-    case 'adjust-photo':
-      uploadId = selectedId
-      await showPhotoEditor({ ...character.photo, framing: { ...character.photo.framing } }, 'Position the eyes and mouth inside the center of the frame.')
-      break
-    case 'remove-photo':
-      updateCharacter(selectedId, { photo: null })
-      break
-    case 'apply-photo': {
-      const tools = await photoTools
-      const { source, framing, suggestedSkin } = pendingPhoto
-      const photo = { source, framing, texture: tools.faceTexture(pendingImage, framing) }
-      updateCharacter(uploadId, suggestedSkin ? { photo, skin: suggestedSkin } : { photo })
-      dialog.close()
-      break
-    }
     case 'dodge':
       project.dodge = !project.dodge
       renderSettings()
@@ -433,8 +344,13 @@ app.addEventListener('click', async event => {
       break
     case 'download-wallpaper': {
       const { downloadWallpaper } = await import('./export.js')
-      downloadWallpaper(project)
-      toast('Wallpaper downloaded.')
+      button.disabled = true
+      try {
+        await downloadWallpaper(project)
+        toast('Wallpaper downloaded.')
+      } catch {
+        toast('Could not load the background. Try exporting again.')
+      } finally { button.disabled = false }
       break
     }
   }
@@ -450,23 +366,20 @@ app.addEventListener('submit', event => {
     field.reportValidity()
     return
   }
-  if (modalType === 'add') {
-    const character = makeCharacter(name, project.characters.length)
-    project.characters.push(character)
-    selectedId = character.id
-    dialog.close()
-    refresh()
-    persist()
-  } else if (modalType === 'rename') {
-    dialog.close()
-    updateCharacter(actionId, { name })
-  }
+  dialog.close()
+  updateCharacter(actionId, { name })
 })
 
 app.addEventListener('input', event => {
   const control = event.target
   if (control.id === 'character-name') control.setCustomValidity('')
-  if (control.id.startsWith('crop-')) renderCrop()
+  if (control.id === 'sprite-size') {
+    selectedCharacter().size = Number(control.value)
+    $('#size-value').textContent = control.value + '%'
+    scene.update(project)
+    persist()
+    return
+  }
   if (control.id !== 'range' && control.id !== 'speed') return
   project[control.id] = clamp(Number(control.value), 0, 100)
   control.style.setProperty('--position', control.value + '%')
@@ -476,9 +389,11 @@ app.addEventListener('input', event => {
 })
 
 app.addEventListener('change', event => {
-  if (event.target.id === 'hair-style') {
-    updateCharacter(selectedId, { hairstyle: event.target.value })
-    $('#hair-style')?.focus()
+  const control = event.target
+  const patch = { 'sprite-style': { style: control.value }, flip: { flip: control.checked }, original: { useOriginal: control.checked } }[control.id]
+  if (patch) {
+    updateCharacter(selectedId, patch)
+    $('#' + control.id)?.focus()
   }
 })
 
@@ -486,26 +401,32 @@ input.addEventListener('change', async () => {
   const file = input.files[0]
   input.value = ''
   if (!file) return
-  const characterId = uploadId
+  const target = uploadTarget
+  const sequence = ++uploadSequence
   modalType = 'loading'
-  openDialog('Reading your photo', '<p class="dialog-description"><span class="spinner"></span> Finding the face on this device…</p>')
+  openDialog('Creating your character', '<p class="dialog-description"><span class="spinner"></span> Separating the person from the background on this device…</p>')
   try {
-    const tools = await (photoTools ??= import('./photo.js'))
-    const photo = await tools.loadPhoto(file)
-    if (!dialog.open || modalType !== 'loading' || characterId !== uploadId) return
-    const message = photo.found ? 'Face found. Fine-tune the crop before applying it.' : 'Center the face in the frame before applying it.'
-    await showPhotoEditor(photo, message)
+    const { loadBody } = await import('./photo.js')
+    const image = await loadBody(file)
+    if (sequence !== uploadSequence || !dialog.open || modalType !== 'loading') return
+    if (target) updateCharacter(target, { ...image, useOriginal: false })
+    else {
+      const character = makeCharacter(file.name.replace(/\.[^.]+$/, '').slice(0, 42) || 'My character', image)
+      project.characters.push(character)
+      selectedId = character.id
+      refresh()
+      persist()
+    }
+    dialog.close()
   } catch {
-    if (modalType === 'loading') dialog.close()
-    toast('Could not read that image. Try a JPG, PNG, or WebP.')
+    if (sequence === uploadSequence && modalType === 'loading') {
+      dialog.close()
+      toast('Could not read the body image. Try a JPG, PNG, or WebP.')
+    }
   }
 })
-
 dialog.addEventListener('close', () => {
-  if (dialog.open) return
-  modalType = null
-  pendingImage = null
-  pendingPhoto = null
+  if (!dialog.open) { modalType = null; uploadSequence++ }
 })
 
 document.addEventListener('fullscreenchange', () => {
@@ -528,16 +449,9 @@ try {
   markStorage(false)
 }
 
-try {
-  scene = createScene(stage, project, status => {
-    stageState = status
-    updateActivity()
-  })
-} catch (error) {
-  const empty = $('#stage-empty')
-  empty.innerHTML = `${icon('monitor')}<strong>3D preview unavailable</strong><span>Open the studio in a browser with WebGL 2 and hardware acceleration.</span>`
-  empty.hidden = false
-  console.error(error)
-}
+scene = createScene(stage, project, status => {
+  stageState = status
+  updateActivity()
+})
 refresh()
 persist()

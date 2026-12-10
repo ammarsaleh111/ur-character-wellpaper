@@ -1,11 +1,22 @@
 import player from '../.generated/player.js?raw'
 
-export function downloadWallpaper(project) {
+import { themes, visibleImage } from './settings.js'
+
+export async function downloadWallpaper(project) {
+  const response = await fetch(themes[project.theme].image)
+  if (!response.ok) throw new Error('Scene image unavailable')
+  const blobImage = await response.blob()
+  const background = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blobImage)
+  })
   const playerProject = {
-    ...project,
+    ...project, background,
     characters: project.characters.filter(character => character.visible).map(character => ({
-      ...character,
-      photo: character.photo ? { texture: character.photo.texture } : null,
+      id: character.id, visible: true, size: character.size, style: character.style,
+      flip: character.flip, sprite: visibleImage(character),
     })),
   }
   const json = JSON.stringify(playerProject).replace(/</g, '\\u003c')
