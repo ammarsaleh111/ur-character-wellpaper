@@ -4,6 +4,9 @@ import runRight from './assets/nova-2.webp?inline'
 
 export const themes = {
   arcade: { name: 'Orbital Arcade', image: './space/arcade.webp' },
+  lantern: { name:'Lantern Harbor', image:'./space/lantern.webp' },
+  reef: { name:'Reef Observatory', image:'./space/reef.webp' },
+  bakery: { name:'Cloud Bakery', image:'./space/bakery.webp' },
   koi: { name: 'Cloud Koi', image: './space/koi.webp' },
   train: { name: 'Starlight Express', image: './space/train.webp' },
   rings: { name: 'Violet Orbit', image: './space/rings.webp' },
@@ -22,4 +25,8 @@ export function initialProject() {
   const sample = makeCharacter('Nova', {generated:true, sprite:nova, strides:[runLeft,runRight]})
   sample.sample = true
   return { theme: 'arcade', dodge: true, range: 52, speed: 62, characters: [sample] }
+}
+
+export function projectThemes(project) {
+  return { ...themes, ...project.customThemes }
 }

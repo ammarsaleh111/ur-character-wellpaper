@@ -5,7 +5,7 @@ async function decode(url) {
   return image
 }
 
-export async function generateBuddy(file, signal) {
+async function png(file) {
   const url = URL.createObjectURL(file)
   let blob
   try {
@@ -17,7 +17,19 @@ export async function generateBuddy(file, signal) {
     canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height)
     blob = await new Promise(resolve => canvas.toBlob(resolve,'image/png'))
   } finally { URL.revokeObjectURL(url) }
-  const response = await fetch('./api/buddy',{method:'POST',headers:{'Content-Type':'image/png'},body:blob,signal})
+  return blob
+}
+
+export async function generateBuddy(file,signal,notes='',refs={}) {
+  const headers={'X-Buddy-Details':encodeURIComponent(notes)}
+  const primary=await png(file)
+  let body=primary
+  if(refs.face || refs.fabric) {
+    body=new FormData()
+    body.set('primary',primary,'person.png')
+    for(const key of ['face','fabric']) if(refs[key]) body.set(key,await png(refs[key]),key+'.png')
+  } else headers['Content-Type']='image/png'
+  const response = await fetch('./api/buddy',{method:'POST',headers,body,signal})
   const result = await response.json()
   if (!response.ok) throw new Error(result.error || 'Buddy generation failed.')
   const sheet = await decode('data:image/png;base64,' + result.sheet)

@@ -4,7 +4,13 @@ Turn a photo into a personalized, illustrated 2D brick figure for an interactive
 
 Select **Create from a photo** and choose a clear picture of one person. A head-to-toe photo gives the illustrator clothing colors for both the torso and legs. Adjust the hairstyle, outfit, build, glasses and palette to refine the likeness. Keep multiple figures in your library and toggle each eye icon to choose the cast.
 
-Choose from six illustrated worlds, including Orbital Arcade, Cloud Koi and Starlight Express. Move your pointer toward a figure to make it dodge. The live preview and exported wallpaper use the same 2D player.
+Choose from nine illustrated worlds or select **Upload background** to add a JPG, PNG or WebP image. Your background library stays in this browser. New buddies stand near the bottom of the desktop at roughly 12% of the scene height. Each buddy has a size slider and an enlarged detail preview.
+
+Click a buddy and choose **Jump**, **Double jump**, **Dash**, **Somersault**, **Jet flight**, **Star toss**, or **Power nap**. Flight has takeoff, exhaust, forward travel and landing. Click a sleeping buddy to wake it. The studio also has skill buttons for the selected buddy. Turn off **Practice skills automatically** for a quieter desktop.
+
+In **Create from a photo → Optional detail photos**, add a face-and-hair close-up and a clothing swatch before choosing the main photo. The close-ups refine colors, hair shape and the fabric print. Both artists accept them.
+
+For photo likeness, the on-device artist samples facial midtones, hair and highlights, sleeve coverage, shirt layers and fabric color placement. Edit the hair, sheen, skin, freckles, sleeves, fabric print and trim in Appearance. The generative artist also accepts optional visual details to preserve.
 
 ## Run locally
 
@@ -19,7 +25,11 @@ Open the local URL printed by Vite. Use `npm run build` for a static production 
 
 ## Use on the desktop
 
-Choose **Export wallpaper → Download HTML**. On Windows, add the HTML file to Lively Wallpaper and enable mouse input. The exported file embeds the selected background and visible figure illustrations, including their run poses. It plays offline.
+Run the studio on **localhost** and select **Set wallpaper**. The active scene, visible buddies, motion settings and artwork are stored locally for desktop playback.
+
+- **Windows:** Start [Lively Wallpaper](https://www.rocksdanister.com/lively/) and complete its initial setup. The studio writes a native Lively package to the configured library and sends it to Lively's primary display. Enable mouse input in Lively to interact with buddies. Reapplying an identical scene reuses the same package.
+- **macOS:** The first apply builds a small AppKit desktop host with the Apple Command Line Tools. If needed, run `xcode-select --install` once and retry. The wallpaper plays on the primary display behind desktop icons. Reapply from the studio to update it. Use the ✦ menu-bar item to stop it. The host runs independently of the studio for the current login session.
+- **Hosted preview or another OS:** The studio offers **Save Lively package**. Import the ZIP into Lively on Windows. A hosted preview cannot set the wallpaper of the computer viewing it.
 
 Photos are analyzed locally. The studio saves illustrations and settings in this browser’s IndexedDB. Older cutout libraries are converted from their saved reference photos. The earlier library record is preserved.
 

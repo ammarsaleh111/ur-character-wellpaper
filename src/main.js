@@ -1,10 +1,12 @@
+import { skills } from './skills.js'
+import { importBackground } from './background.js'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import './styles.css'
 import { icon } from './icons.js'
 import { baseLook, illustrate } from './figure.js'
 import { createScene } from './scene.js'
-import { initialProject, makeCharacter, themes, visibleImage } from './settings.js'
+import { initialProject, makeCharacter, projectThemes, visibleImage } from './settings.js'
 import { readStudio, saveStudio } from './storage.js'
 
 const app = document.querySelector('#app')
@@ -21,6 +23,8 @@ let stageState = 'idle'
 let uploadTarget = null
 let artistAvailable = false
 let uploadMode = 'local'
+let artNotes = ''
+let closeups = {}
 let generationController
 fetch('./api/buddy').then(response => response.json()).then(data => { artistAvailable = data.enabled === true }).catch(() => {})
 let uploadSequence = 0
@@ -39,7 +43,7 @@ app.innerHTML = `
       <span class="brand-mark">${logo}</span>
       <span>ur character<span class="brand-period">.</span></span>
     </a>
-    <button class="button button-primary export-button" id="export" disabled>${icon('download')} Export wallpaper</button>
+    <button class="button button-primary export-button" id="export" disabled>${icon('monitor')} Set wallpaper</button>
   </div>
 </header>
 <main class="shell">
@@ -82,13 +86,13 @@ app.innerHTML = `
           <span class="scene-caption" id="scene-caption"></span>
         </div>
         <div class="preview-footer">
-          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to say hello. Move close to start a chase.</span></p>
+          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to greet it and choose a skill.</span></p>
           <span class="activity" id="activity"><i></i><span>Standing by</span></span>
         </div>
       </section>
       <div class="stage-settings">
         <section class="panel scene-panel" aria-labelledby="scene-heading">
-          <div class="panel-heading"><div class="heading-icon"><h2 id="scene-heading">Wallpaper worlds</h2></div></div>
+          <div class="panel-heading"><div class="heading-icon"><h2 id="scene-heading">Wallpaper worlds</h2></div><button class="button button-small" id="add-background">${icon('upload')} Upload background</button></div>
           <div class="theme-list" id="themes" aria-label="Wallpaper scene"></div>
         </section>
         <section class="panel motion-panel" aria-labelledby="motion-heading">
@@ -96,6 +100,7 @@ app.innerHTML = `
             <div class="heading-icon"><h2 id="motion-heading">Cursor dodge</h2></div>
             <button class="switch" id="dodge" role="switch" aria-checked="true" aria-label="Cursor dodge"><span></span></button>
           </div>
+          <label class="check-control"><input id="practice" type="checkbox" /> Practice skills automatically</label>
           <div class="motion-sliders">
             <label for="range">Distance <output for="range" id="range-value"></output>
               <input id="range" type="range" min="0" max="100" aria-label="Dodge distance" />
@@ -109,6 +114,7 @@ app.innerHTML = `
     </div>
   </div>
 </main>
+<input id="background-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden />
 <input id="photo-input" type="file" accept="image/*" hidden />
 <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -186,22 +192,27 @@ function renderEditor() {
   }
   editor.innerHTML = `
 
+    <div class="figure-detail"><img alt="Enlarged view of ${escape(character.name)}" src="${visibleImage(character)}" /></div>
     <button class="button button-small replace-image" id="replace-photo">${icon('upload')} Change reference photo</button>
     ${character.generated ? '' : `    <div class="look-controls">
-      ${lookSelect('hairstyle', 'Hair', {wave:'Side sweep', crop:'Short crop', curls:'Curls', long:'Long waves', bald:'Bare stud'}, character.look)}
-      ${lookSelect('outfit', 'Outfit', {jacket:'Jacket', tee:'Pocket tee', hoodie:'Hoodie', stripes:'Striped top'}, character.look)}
+      ${lookSelect('hairstyle', 'Hair', {wave:'Side sweep', crop:'Short crop', curls:'Curls', long:'Long waves', bun:'High bun', locs:'Locs', bald:'Bare stud'}, character.look)}
+      ${lookSelect('outfit', 'Outfit', {jacket:'Jacket', tee:'Pocket tee', hoodie:'Hoodie', stripes:'Striped top', collar:'Button-down'}, character.look)}
+      ${lookSelect('sleeves','Sleeves',{long:'Long',short:'Short'},character.look)}
+      ${lookSelect('pattern','Fabric print',{...(character.look.printMap?{reference:'From photo'}:{}),plain:'Solid',check:'Check',block:'Color block'},character.look)}
+      ${lookSelect('skinDetail','Skin detail',{smooth:'Smooth',freckles:'Freckles'},character.look)}
       ${lookSelect('build', 'Build', {slim:'Slim', classic:'Classic', broad:'Broad'}, character.look)}
       ${lookSelect('facialHair', 'Facial hair', {none:'Clean shaven', moustache:'Moustache', beard:'Short beard'}, character.look)}
       ${lookSelect('eyewear', 'Eyewear', {none:'None', glasses:'Glasses'}, character.look)}
     </div>
-    <div class="palette-controls">${Object.entries({skin:'Skin',hair:'Hair',shirt:'Top',trousers:'Legs',accent:'Trim'}).map(([key,name]) =>
-      `<label>${name}<input aria-label="${name} color" type="color" id="color-${key}" data-look="${key}" value="${character.look[key]}" /></label>`).join('')}</div>
+    <div class="palette-controls">${Object.entries({skin:'Skin',hair:'Hair',hairLight:'Hair sheen',shirt:'Top',trousers:'Legs',accent:'Trim'}).map(([key,name]) =>
+      `<label>${name}<input aria-label="${name} color" type="color" id="color-${key}" data-look="${key}" value="${character.look[key] || character.look.hair}" /></label>`).join('')}</div>
 `}
     <div class="field"><label for="personality">Buddy personality</label>
       <select id="personality">${Object.entries({playful:'Playful',calm:'Calm',bold:'Bold',quiet:'Quiet'}).map(([key,value]) =>
        `<option value="${key}" ${(character.personality || 'playful') === key ? 'selected' : ''}>${value}</option>`).join('')}</select></div>
     <div class="field"><label for="sprite-size">Size <output id="size-value">${character.size}%</output></label>
       <input type="range" id="sprite-size" min="40" max="145" value="${character.size}" /></div>
+    <div class="field"><h3>Try a skill</h3><div class="skill-buttons">${Object.entries(skills).map(([key,skill])=>`<button class="button button-small" data-skill="${key}" ${character.visible?'':'disabled'}>${skill.name}</button>`).join('')}</div></div>
     <label class="check-control"><input type="checkbox" id="flip" ${character.flip ? 'checked' : ''}/> Mirror character</label>
   `
 }
@@ -211,18 +222,19 @@ function updateActivity() {
   const activity = $('#activity')
   activity.hidden = !active
   activity.classList.toggle('running', stageState === 'dodging' && project.dodge)
-  activity.querySelector('span').textContent = !project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by'
+  activity.querySelector('span').textContent = skills[stageState]?.name || (!project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by')
   $('#preview-instruction').textContent = !active
     ? 'Add a photo or show a character from your library.'
-    : project.dodge ? 'Click a buddy to say hello. Move close to start a chase.' : 'Turn on cursor dodge to try the interaction.'
+    : project.dodge ? 'Click a buddy to greet it and choose a skill.' : 'Turn on cursor dodge to try the interaction.'
 }
 
 function renderSettings() {
-  $('#themes').innerHTML = Object.entries(themes).map(([key, theme]) => `
+  $('#themes').innerHTML = Object.entries(projectThemes(project)).map(([key, theme]) => `
     <button class="theme-button"  data-theme="${key}" aria-pressed="${project.theme === key}">
-      <span class="theme-art" style="background-image:url('${theme.image}')" aria-hidden="true">${icon('check')}</span><span>${theme.name}</span>
+      <span class="theme-art" style="background-image:url('${theme.image}')" aria-hidden="true">${icon('check')}</span><span>${escape(theme.name)}</span>
     </button>
   `).join('')
+  $('#practice').checked = project.practice !== false
   $('#dodge').setAttribute('aria-checked', project.dodge)
   for (const key of ['range', 'speed']) {
     const slider = $('#' + key)
@@ -235,7 +247,7 @@ function renderSettings() {
 
 function renderPreview() {
   scene?.update(project)
-  $('#scene-caption').textContent = themes[project.theme].name
+  $('#scene-caption').textContent = projectThemes(project)[project.theme].name
   $('#export').disabled = false
   updateActivity()
 }
@@ -267,10 +279,14 @@ function openDialog(title, content) {
 function chooseArtist() {
   openDialog('Create your buddy', `
     <p class="dialog-description">Choose a clear photo of one person. A full-body shot gives the artist their outfit and shoes as well as their face.</p>
+    <details class="reference-details"><summary>Optional detail photos</summary>
+      <label>Face and hair close-up<input type="file" id="face-detail" accept="image/*" /></label>
+      <label>Clothing close-up<input type="file" id="fabric-detail" accept="image/*" /></label>
+      <p class="field-note">Fill the clothing frame with the fabric, print, or layering you want to keep.</p></details>
     <div class="artist-choice"><strong>On-device illustrator</strong><p>Local vision models read your features and outfit to draw a customizable brick figure.</p>
     <button class="button button-secondary" id="choose-local">${icon('imagePlus')} Choose photo</button></div>
-    <div class="artist-choice"><strong>Generative pixel artist</strong><p>Send your photo to OpenAI to draw a unique buddy and two matching running poses. Uses your API account’s image-generation billing.</p>
-    ${artistAvailable ? '<button class="button button-primary" id="choose-ai">Choose photo for AI artist</button>' : '<p class="field-note">To enable the artist locally, set <code>OPENAI_API_KEY</code> in <code>.env.local</code>, then restart the studio.</p>'}</div>`)
+    <div class="artist-choice"><strong>Generative pixel artist</strong><p>Send your chosen photo and any detail photos to OpenAI to draw a unique buddy and two matching running poses. Uses your API account’s image-generation billing.</p>
+    ${artistAvailable ? '<label class="form-label" for="ai-notes">Details to keep</label><input id="ai-notes" class="text-input" maxlength="220" placeholder="e.g. copper curls, olive skin, plaid overshirt" /><button class="button button-primary" id="choose-ai">Choose photo for AI artist</button>' : '<p class="field-note">To enable the artist locally, set <code>OPENAI_API_KEY</code> in <code>.env.local</code>, then restart the studio.</p>'}</div>`)
 }
 
 function nameDialog() {
@@ -281,23 +297,37 @@ function nameDialog() {
   $('#character-name').select()
 }
 
-function showExport() {
-  const count = visibleCharacters().length
-  modalType = 'export'
-  openDialog('Export wallpaper', `
-    <p class="dialog-description">Download a self-contained HTML wallpaper with ${count} ${count === 1 ? 'character' : 'characters'}, your scene, and cursor settings.</p>
-    <div class="export-guide">
-      ${icon('monitor')}
-      <div><strong>Set it as your desktop wallpaper</strong><p>On Windows, add the downloaded HTML file in Lively Wallpaper and enable mouse input. You can also open it in a browser to try it.</p><a href="https://www.rocksdanister.com/lively/" target="_blank" rel="noopener noreferrer">Get Lively Wallpaper ${icon('arrow')}</a></div>
-    </div>
-    <div class="dialog-actions"><button class="button button-secondary" data-close>Close</button><button id="download-wallpaper" class="button button-primary">${icon('download')} Download HTML</button></div>
-  `)
+function desktopOptions(reason) {
+  openDialog('Set wallpaper', `<p class="dialog-description">${escape(reason)}</p>
+    <p class="field-note">Windows uses Lively Wallpaper. macOS uses the studio’s native wallpaper host. Run the studio on the computer whose desktop you want to change.</p>
+    <div class="dialog-actions"><button class="button button-secondary" data-close>Close</button><button class="button button-primary" id="download-package">${icon('download')} Save Lively package</button></div>`)
+}
+
+async function applyDesktop(button) {
+  button.disabled=true
+  try {
+    const status=await fetch('./api/desktop')
+    const info=await status.json().catch(()=>({}))
+    if (!info.ready) {
+      desktopOptions(info.error || 'Open the studio on localhost on your Mac or Windows PC to set the live wallpaper directly.')
+      return
+    }
+    button.textContent='Setting wallpaper…'
+    const {prepareWallpaper}=await import('./export.js')
+    const payload=await prepareWallpaper(project)
+    const result=await fetch('./api/desktop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    const answer=await result.json()
+    if (!result.ok) throw new Error(answer.error || 'Could not set the wallpaper.')
+    toast(answer.platform==='darwin' ? 'Wallpaper sent to the macOS desktop host.' : 'Wallpaper sent to Lively on your primary display.')
+  } catch (error) { desktopOptions(error.message || 'Could not contact the desktop host.') }
+  finally { button.disabled=false;button.innerHTML=icon('monitor')+' Set wallpaper' }
 }
 
 app.addEventListener('click', async event => {
   const button = event.target.closest('button')
   if (!button) return
   const { select, visibility, theme, close } = button.dataset
+  if (button.dataset.skill) { scene?.perform(selectedId,button.dataset.skill); return }
   if (close !== undefined) { dialog.close(); return }
   if (select) {
     selectedId = select
@@ -311,6 +341,7 @@ app.addEventListener('click', async event => {
     const character = project.characters.find(item => item.id === visibility)
     character.visible = !character.visible
     renderLibrary()
+    renderEditor()
     renderPreview()
     document.querySelector(`[data-visibility="${visibility}"]`)?.focus()
     persist()
@@ -354,6 +385,8 @@ app.addEventListener('click', async event => {
     case 'choose-ai':
     case 'choose-local':
       uploadMode = button.id === 'choose-ai' ? 'ai' : 'local'
+      closeups={face:$('#face-detail')?.files[0],fabric:$('#fabric-detail')?.files[0]}
+      artNotes = $('#ai-notes')?.value.trim() || ''
       dialog.close()
       input.click()
       break
@@ -374,20 +407,22 @@ app.addEventListener('click', async event => {
         toast('Full screen is unavailable in this browser.')
       }
       break
+    case 'add-background':
+      $('#background-input').click()
+      break
     case 'export':
-      showExport()
+      await applyDesktop(button)
       break
-    case 'download-wallpaper': {
-      const { downloadWallpaper } = await import('./export.js')
-      button.disabled = true
+    case 'download-package':
+      button.disabled=true
       try {
-        await downloadWallpaper(project)
-        toast('Wallpaper downloaded.')
-      } catch {
-        toast('Could not load the background. Try exporting again.')
-      } finally { button.disabled = false }
+        const {prepareWallpaper,downloadPackage}=await import('./export.js')
+        downloadPackage(await prepareWallpaper(project))
+        dialog.close()
+        toast('Lively wallpaper package downloaded.')
+      } catch { toast('Could not package this wallpaper. Try again.') }
+      finally { button.disabled=false }
       break
-    }
   }
 })
 
@@ -425,6 +460,7 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const control = event.target
+  if (control.id === 'practice') { project.practice=control.checked; scene.update(project); persist(); return }
   if (control.dataset.look) {
     const look = { ...selectedCharacter().look, [control.dataset.look]: control.value }
     updateCharacter(selectedId, illustrate(look))
@@ -435,6 +471,21 @@ app.addEventListener('change', event => {
   } else return
   $('#' + control.id)?.focus()
 
+})
+
+$('#background-input').addEventListener('change',async event=>{
+  const file=event.target.files[0]
+  event.target.value=''
+  if (!file) return
+  try {
+    const theme=await importBackground(file)
+    const key='custom-'+(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2))
+    project.customThemes={...project.customThemes,[key]:theme}
+    project.theme=key
+    renderSettings()
+    renderPreview()
+    persist()
+  } catch { toast('Could not read the background. Try a JPG, PNG, or WebP image.') }
 })
 
 input.addEventListener('change', async () => {
@@ -448,8 +499,8 @@ input.addEventListener('change', async () => {
   openDialog('Creating your character', uploadMode === 'ai' ? '<p class="dialog-description"><span class="spinner"></span> The AI artist is drawing your buddy and its run cycle. This can take a few minutes.</p>' : '<p class="dialog-description"><span class="spinner"></span> Reading hair, face proportions and clothing colors, then drawing the figure…</p>')
   try {
     const image = uploadMode === 'ai'
-      ? await (await import('./ai-buddy.js')).generateBuddy(file, generationController.signal)
-      : { ...(await (await import('./photo.js')).loadBody(file)), generated:false }
+      ? await (await import('./ai-buddy.js')).generateBuddy(file, generationController.signal, artNotes, closeups)
+      : { ...(await (await import('./photo.js')).loadBody(file,closeups)), generated:false }
     if (sequence !== uploadSequence || !dialog.open || modalType !== 'loading') return
     if (target) updateCharacter(target, { ...image, sample: false })
     else {
@@ -485,6 +536,14 @@ try {
   if (saved?.project?.characters) {
     project = saved.project
     selectedId = saved.selectedId ?? project.characters[0]?.id
+    for (const character of project.characters) {
+      if (character.sample && character.generated) {
+        const sample=initial.characters[0]
+        Object.assign(character,{sprite:sample.sprite,strides:sample.strides})
+      } else if (character.look && character.figureVersion!==2) {
+        Object.assign(character,illustrate({...baseLook,...character.look}))
+      }
+    }
     const legacy = project.characters.filter(character => !character.look && !character.generated)
     if (legacy.length) {
       openDialog('Updating your figures', '<p class="dialog-description">Drawing brick figures from the photos in your library…</p>')

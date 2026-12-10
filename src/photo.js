@@ -1,4 +1,5 @@
 import { ImageSegmenter, FaceDetector, FilesetResolver } from '@mediapipe/tasks-vision'
+import { readDetails, readSwatch } from './wardrobe.js'
 import { baseLook, illustrate } from './figure.js'
 
 let modelsPromise
@@ -116,10 +117,11 @@ function analyze(canvas, pixels, mask, detection) {
     look.eyeGap = clamp(Math.abs(a.x-b.x) * canvas.width / box.width * 2.55, 0.82, 1.19)
     look.smile = clamp((mouth.y-nose.y) * canvas.height / box.height * 5.8, 0.48, 1.4)
   }
-  return illustrate(look)
+  readDetails(look,{w,h,head,person,locks,labels,pixels,offsetAt,split})
+  return look
 }
 
-export async function illustratePhoto(url) {
+async function readCanvas(url) {
   const image = new Image()
   image.src = url
   await image.decode()
@@ -129,6 +131,12 @@ export async function illustratePhoto(url) {
   canvas.height = Math.max(1, Math.round(image.height * scale))
   const ctx = canvas.getContext('2d', {willReadFrequently:true})
   ctx.drawImage(image,0,0,canvas.width,canvas.height)
+  return canvas
+}
+
+async function readLook(url) {
+  const canvas=await readCanvas(url)
+  const ctx=canvas.getContext('2d')
   const pixels = ctx.getImageData(0,0,canvas.width,canvas.height).data
   const {body, face} = await models()
   const detection = face.detect(canvas).detections.sort((a,b) => b.boundingBox.width - a.boundingBox.width)[0]
@@ -137,8 +145,23 @@ export async function illustratePhoto(url) {
   return result
 }
 
-export async function loadBody(file) {
-  const url = URL.createObjectURL(file)
-  try { return await illustratePhoto(url) }
+export async function illustratePhoto(url) {
+  return illustrate(await readLook(url))
+}
+
+async function fromFile(file,reader) {
+  const url=URL.createObjectURL(file)
+  try { return await reader(url) }
   finally { URL.revokeObjectURL(url) }
+}
+export async function loadBody(file,refs={}) {
+  const look=await fromFile(file,readLook)
+  if(refs.face) {
+    const face=await fromFile(refs.face,readLook)
+    for(const key of ['skin','hair','hairstyle','hairLight','faceWidth','eyeGap','smile']) {
+      if(face[key]!==undefined) look[key]=face[key]
+    }
+  }
+  if(refs.fabric) readSwatch(look,await fromFile(refs.fabric,readCanvas))
+  return illustrate(look)
 }
