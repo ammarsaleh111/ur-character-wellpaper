@@ -1,0 +1,22 @@
+import check from 'lucide-static/icons/check.svg?raw'
+import plus from 'lucide-static/icons/plus.svg?raw'
+import upload from 'lucide-static/icons/upload.svg?raw'
+import download from 'lucide-static/icons/download.svg?raw'
+import eye from 'lucide-static/icons/eye.svg?raw'
+import eyeOff from 'lucide-static/icons/eye-off.svg?raw'
+import imagePlus from 'lucide-static/icons/image-plus.svg?raw'
+import monitor from 'lucide-static/icons/monitor.svg?raw'
+import cursor from 'lucide-static/icons/mouse-pointer-2.svg?raw'
+import expand from 'lucide-static/icons/expand.svg?raw'
+import minimize from 'lucide-static/icons/minimize.svg?raw'
+import reset from 'lucide-static/icons/rotate-ccw.svg?raw'
+import close from 'lucide-static/icons/x.svg?raw'
+import trash from 'lucide-static/icons/trash-2.svg?raw'
+import scan from 'lucide-static/icons/scan-face.svg?raw'
+import users from 'lucide-static/icons/users.svg?raw'
+import palette from 'lucide-static/icons/palette.svg?raw'
+import arrow from 'lucide-static/icons/arrow-up-right.svg?raw'
+import pencil from 'lucide-static/icons/pencil.svg?raw'
+
+const icons = { check, plus, upload, download, eye, eyeOff, imagePlus, monitor, cursor, expand, minimize, reset, close, trash, scan, users, palette, arrow, pencil }
+export const icon = name => icons[name].replace('<svg', '<svg aria-hidden="true" focusable="false"')
