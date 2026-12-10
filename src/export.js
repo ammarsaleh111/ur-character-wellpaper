@@ -25,7 +25,7 @@ export async function prepareWallpaper(project) {
   return {
     title:theme.name, thumbnail:thumb.toDataURL('image/jpeg',0.82),
     project:{
-      background, theme:project.theme, dodge:project.dodge, practice:project.practice !== false, range:project.range, speed:project.speed,
+      background, theme:project.theme, dodge:project.dodge, practice:project.practice !== false, playground:project.playground !== false, desktopIcons:project.desktopIcons !== false, range:project.range, speed:project.speed,
       characters:project.characters.filter(c=>c.visible).map(c=>({
         id:c.id,name:c.name,visible:true,personality:c.personality,size:c.size,flip:c.flip,sprite:c.sprite,strides:c.strides || [],
       })),

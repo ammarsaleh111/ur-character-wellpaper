@@ -86,7 +86,7 @@ app.innerHTML = `
           <span class="scene-caption" id="scene-caption"></span>
         </div>
         <div class="preview-footer">
-          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to greet it and choose a skill.</span></p>
+          <p>${icon('cursor')} <span id="preview-instruction">Click a buddy to choose a trick. Buddies can climb icons and collect stars.</span></p>
           <span class="activity" id="activity"><i></i><span>Standing by</span></span>
         </div>
       </section>
@@ -100,6 +100,8 @@ app.innerHTML = `
             <div class="heading-icon"><h2 id="motion-heading">Cursor dodge</h2></div>
             <button class="switch" id="dodge" role="switch" aria-checked="true" aria-label="Cursor dodge"><span></span></button>
           </div>
+          <label class="check-control"><input id="playground" type="checkbox" /> Show climbable sample icons</label>
+          <label class="check-control"><input id="desktop-icons" type="checkbox" /> Use my desktop icon positions when available</label>
           <label class="check-control"><input id="practice" type="checkbox" /> Practice skills automatically</label>
           <div class="motion-sliders">
             <label for="range">Distance <output for="range" id="range-value"></output>
@@ -222,10 +224,10 @@ function updateActivity() {
   const activity = $('#activity')
   activity.hidden = !active
   activity.classList.toggle('running', stageState === 'dodging' && project.dodge)
-  activity.querySelector('span').textContent = skills[stageState]?.name || (!project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by')
+  activity.querySelector('span').textContent = skills[stageState]?.name || (stageState === 'falling' ? 'Landing' : null) || (!project.dodge ? 'Dodge off' : stageState === 'dodging' ? 'Dodging' : 'Standing by')
   $('#preview-instruction').textContent = !active
     ? 'Add a photo or show a character from your library.'
-    : project.dodge ? 'Click a buddy to greet it and choose a skill.' : 'Turn on cursor dodge to try the interaction.'
+    : project.dodge ? 'Click a buddy to choose a trick. Buddies can climb icons and collect stars.' : 'Turn on cursor dodge to try the interaction.'
 }
 
 function renderSettings() {
@@ -234,6 +236,8 @@ function renderSettings() {
       <span class="theme-art" style="background-image:url('${theme.image}')" aria-hidden="true">${icon('check')}</span><span>${escape(theme.name)}</span>
     </button>
   `).join('')
+  $('#playground').checked = project.playground !== false
+  $('#desktop-icons').checked = project.desktopIcons !== false
   $('#practice').checked = project.practice !== false
   $('#dodge').setAttribute('aria-checked', project.dodge)
   for (const key of ['range', 'speed']) {
@@ -460,7 +464,13 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const control = event.target
-  if (control.id === 'practice') { project.practice=control.checked; scene.update(project); persist(); return }
+  const worldSetting = { practice:'practice', playground:'playground', 'desktop-icons':'desktopIcons' }[control.id]
+  if (worldSetting) {
+    project[worldSetting] = control.checked
+    scene.update(project)
+    persist()
+    return
+  }
   if (control.dataset.look) {
     const look = { ...selectedCharacter().look, [control.dataset.look]: control.value }
     updateCharacter(selectedId, illustrate(look))

@@ -1,3 +1,4 @@
 import { createScene } from './scene.js'
 
-createScene(document.getElementById('wallpaper'), window.urCharacterProject)
+const scene = createScene(document.getElementById('wallpaper'), window.urCharacterProject)
+window.urCharacterSetDesktopLayout = scene.setDesktopLayout

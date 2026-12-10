@@ -28,7 +28,7 @@ export async function launchMac(installation,hash) {
     try {
       const app=path.join(dir,'Ur Character.app'), contents=path.join(app,'Contents')
       await mkdir(path.join(contents,'MacOS'),{recursive:true})
-      const info={CFBundleIdentifier:'studio.urcharacter.wallpaper',CFBundleExecutable:'Wallpaper',CFBundleName:'Ur Character',CFBundlePackageType:'APPL',LSUIElement:true,CFBundleVersion:'1'}
+      const info={CFBundleIdentifier:'studio.urcharacter.wallpaper',CFBundleExecutable:'Wallpaper',CFBundleName:'Ur Character',CFBundlePackageType:'APPL',LSUIElement:true,CFBundleVersion:'2',NSAppleEventsUsageDescription:'Ur Character uses Finder desktop icon positions so buddies can climb them.'}
       await writeFile(path.join(contents,'Info.plist'),JSON.stringify(info))
       await run('/usr/bin/plutil',['-convert','xml1',path.join(contents,'Info.plist')])
       await run('/usr/bin/xcrun',['swiftc',source,'-o',path.join(contents,'MacOS','Wallpaper')],{timeout:180000})

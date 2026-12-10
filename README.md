@@ -6,7 +6,9 @@ Select **Create from a photo** and choose a clear picture of one person. A head-
 
 Choose from nine illustrated worlds or select **Upload background** to add a JPG, PNG or WebP image. Your background library stays in this browser. New buddies stand near the bottom of the desktop at roughly 12% of the scene height. Each buddy has a size slider and an enlarged detail preview.
 
-Click a buddy and choose **Jump**, **Double jump**, **Dash**, **Somersault**, **Jet flight**, **Star toss**, or **Power nap**. Flight has takeoff, exhaust, forward travel and landing. Click a sleeping buddy to wake it. The studio also has skill buttons for the selected buddy. Turn off **Practice skills automatically** for a quieter desktop.
+Buddies start above the taskbar or Dock and fall under gravity. They use walking and running frames, turn toward travel, and squash on landing. Click a buddy to **Jump**, **Double jump**, **Dash**, **Somersault**, **Jet flight**, **Climb**, **Star toss**, or **Power nap**. Climb grabs an icon edge and pulls the buddy onto the top. Flight can aim for an icon before cutting the jets and landing. Buddies collect stars on ledges and look for places to explore between tricks. The studio has skill buttons for the selected buddy. Turn off **Practice skills automatically** for a quieter desktop.
+
+The preview includes climbable sample folders and files. Use **Show climbable sample icons** to hide that scenery. Use **Use my desktop icon positions when available** to let the installed wallpaper use the positions of real desktop icons. The hosts only use screen geometry. Windows takes an Explorer snapshot when applying the wallpaper. Reapply after moving icons. On macOS, allow the Finder Automation prompt to update icon positions while the wallpaper runs. The host estimates the bounds around each reported icon center.
 
 In **Create from a photo → Optional detail photos**, add a face-and-hair close-up and a clothing swatch before choosing the main photo. The close-ups refine colors, hair shape and the fabric print. Both artists accept them.
 

@@ -1,94 +1,139 @@
-export const skills = {
-  jump:{name:'Jump',duration:920}, double:{name:'Double jump',duration:1450},
-  dash:{name:'Dash',duration:680}, flip:{name:'Somersault',duration:1250},
-  flight:{name:'Jet flight',duration:3300}, nap:{name:'Power nap',duration:4100}, toss:{name:'Star toss',duration:1300},
-}
-const clamp = (n,a,b)=>Math.min(b,Math.max(a,n))
-const ease = t => t*t*(3-2*t)
-const arc = t => 4*t*(1-t)
+import { clamp, drawStar } from './terrain.js'
+import { gravity, launch, nearestIcon } from './physics.js'
 
-export function beginSkill(actor,key,now,width,height) {
-  if (!skills[key] || !actor?.w || actor.x == null) return false
-  const direction = actor.x < width/2 ? 1 : -1
-  const travel = {jump:0.07,double:0.20,dash:0.31,flip:0.20,flight:0.42,nap:0,toss:0}[key]
-  const toX=clamp(actor.x+direction*width*travel, actor.w/2+4,width-actor.w/2-4)
-  actor.action={key,start:now,from:actor.x,to:toX,direction,
-    amplitude:Math.max(0,Math.min(height*(key==='flight'?0.38:0.23),actor.y-actor.h/2-5))}
-  actor.target=null
-  actor.bubble=null
+export const skills = {
+  jump: { name: 'Jump', duration: 1150 },
+  double: { name: 'Double jump', duration: 1750 },
+  dash: { name: 'Dash', duration: 470 },
+  flip: { name: 'Somersault', duration: 1150 },
+  flight: { name: 'Jet flight', duration: 2900 },
+  climb: { name: 'Climb', duration: 3500 },
+  nap: { name: 'Power nap', duration: 4200 },
+  toss: { name: 'Star toss', duration: 1350 },
+}
+
+export function beginSkill(body, key, now, world) {
+  if (!Object.hasOwn(skills, key) || !body?.w || body.x == null) return false
+  const icon = key === 'climb' ? nearestIcon(body, world) : null
+  if (key === 'climb' && !icon) return false
+  const direction = body.x < (world.surfaces[0].left + world.surfaces[0].right) / 2 ? 1 : -1
+  const center = icon ? (icon.left + icon.right) / 2 : null
+  const floor = world.surfaces[0]
+  const margin = body.w * 0.49 + 3
+  const approachSide = icon ? clamp(body.x < center ? icon.left - body.w * 0.25 : icon.right + body.w * 0.25, floor.left + margin, floor.right - margin) : null
+  const flightTarget = key === 'flight' ? nearestIcon(body, world) : null
+  body.action = {
+    key, start: now, direction, icon, center, flightTarget,
+    side: approachSide,
+  }
+  body.target = null
+  body.route = null
+  body.bubble = null
   return true
 }
 
-export function advanceSkill(actor,now) {
-  const action=actor.action
+export function skillMotion(body, now, world, dt) {
+  const action = body.action
   if (!action) return null
-  const {key,start,from,to,amplitude,direction}=action
-  const t=clamp((now-start)/skills[key].duration,0,1)
-  // Anticipation and impact keep a clear contact point before and after each move.
-  const air=clamp((t-0.11)/0.76,0,1)
-  const squash=t<0.11 ? 0.15*Math.sin(Math.PI*t/0.11) : t>0.87 ? 0.13*Math.sin(Math.PI*(t-0.87)/0.13) : 0
-  let lift=arc(air), tilt=0
-  if (key==='double') lift=air<0.4 ? 0.73*arc(air/0.55) : (1-(air-0.4)/0.6)*0.58+0.78*arc((air-0.4)/0.6)
-  if (key==='flight') {
-    lift=air<0.25 ? ease(air/0.25) : air>0.72 ? 1-ease((air-0.72)/0.28) : 1
-    tilt=direction*-0.20*Math.sin(Math.PI*air)
+  const { key, direction, icon, center, side, flightTarget } = action
+  const elapsed = now - action.start
+  const unit = Math.min(world.width, world.height)
+  const pose = { key, vx: 0, lift: 0, tilt: 0, squash: 0, elapsed }
+
+  if (elapsed < 115 && ['jump', 'double', 'flip', 'flight'].includes(key)) {
+    pose.squash = 0.18 * Math.sin(elapsed / 115 * Math.PI)
   }
-  if (key==='nap') { lift=0; tilt=Math.PI*0.5*Math.min(ease(clamp(t/0.16,0,1)),ease(clamp((1-t)/0.15,0,1))) }
-  if (key==='toss') { lift=0;tilt=-0.14*direction*Math.sin(t*Math.PI*2) }
-  if (key==='flip') tilt=direction*2*Math.PI*ease(air)
-  if (key==='dash') { lift=0.055*Math.sin(Math.PI*air); tilt=direction*0.25*Math.sin(Math.PI*air) }
-  actor.x=from+(to-from)*ease(air)
-  const altitude=Math.min(amplitude*lift,actor.y-actor.h/2-3)
-  if (t===1) {
-    actor.action=null
-    actor.nextPractice=now+10000+Math.random()*7000
-    actor.greetUntil=now+450
+  if (key === 'jump' || key === 'double' || key === 'flip') {
+    if (elapsed >= 115 && !action.launched) {
+      launch(body, world, world.height * (key === 'flip' ? 0.24 : 0.17))
+      action.launched = true
+    }
+    if (key === 'double' && elapsed > 440 && !action.boosted && !body.ground) {
+      launch(body, world, world.height * 0.17)
+      action.boosted = true
+      pose.boost = true
+    }
+    pose.vx = body.ground ? 0 : direction * unit * (key === 'jump' ? 0.2 : 0.38)
+    if (key === 'flip' && !body.ground) pose.tilt = direction * Math.PI * 2 * clamp((elapsed - 115) / 760, 0, 1)
+    if (action.launched && body.ground) pose.finished = true
   }
-  return {key,air,t,altitude:Math.max(0,altitude),tilt,squash,direction}
+  if (key === 'dash') {
+    pose.vx = direction * unit * 1.15
+    pose.tilt = direction * 0.22
+  }
+  if (key === 'flight' && elapsed >= 115) {
+    const targetX = flightTarget ? (flightTarget.left + flightTarget.right) / 2 : body.home + direction * world.width * 0.22
+    const targetFeet = flightTarget ? flightTarget.top - body.h * 0.44 : world.surfaces[0].top - world.height * 0.39
+    pose.vx = clamp((targetX - body.x) * 3.1, -unit * 0.73, unit * 0.73)
+    // A powered ascent and controlled cruise give way to an ordinary fall.
+    if (elapsed < 1900) {
+      pose.lift = gravity(world) + clamp((Math.max(body.h + 6, targetFeet) - body.foot) * -8 + body.vy * 4.7, -gravity(world), gravity(world) * 1.7)
+      pose.thrust = true
+      pose.tilt = clamp(pose.vx / unit, -0.72, 0.72) * 0.28
+    }
+    if (elapsed > 1970 && body.ground) pose.finished = true
+  }
+  if (key === 'climb') {
+    pose.vx = clamp((side - body.x) * 8, -unit * 0.75, unit * 0.75)
+    if (action.grabbed || Math.abs(body.x - side) < Math.max(7, body.w * 0.24)) {
+      action.grabbed = true
+      pose.climbing = true
+      body.ground = null
+      body.vx = body.vy = 0
+      // Move up the side, then pull the feet over the lip before walking onto it.
+      body.foot = Math.max(icon.top, body.foot - unit * 0.9 * dt)
+      const goalX = body.foot <= icon.top + 0.1 ? center : side
+      body.x += clamp(goalX - body.x, -unit * 0.73 * dt, unit * 0.73 * dt)
+      if (body.foot <= icon.top + 0.1 && Math.abs(body.x - center) < 2) {
+        body.ground = icon
+        pose.finished = true
+      }
+    }
+  }
+  if (key === 'nap' && body.ground) pose.tilt = Math.PI / 2 * clamp(Math.min(elapsed / 420, (skills.nap.duration - elapsed) / 380), 0, 1)
+  if (elapsed >= skills[key].duration) pose.finished = true
+  return pose
 }
 
-export function drawEffects(ctx,actor,motion,now) {
+export function drawEffects(ctx, body, motion, now) {
   if (!motion) return
-  const {key,t,air,direction,altitude}=motion
-  const foot=actor.y+actor.h*0.43
-  const unit=Math.max(2,actor.h/15)
+  const size = Math.max(2, body.h / 16)
   ctx.save()
-  if (key==='nap' && air>0 && air<1) {
-    ctx.font='bold '+Math.max(11,unit*2.3)+'px system-ui';ctx.fillStyle='#f6f0ff'
-    ctx.fillText('z Z',actor.x+actor.w*0.3,actor.y-unit*(2+Math.sin(now/300)))
-  }
-  if (key==='toss') {
-    const u=clamp((t-0.15)/0.78,0,1)
-    const x=actor.x+direction*unit*(1.5+u*10), y=actor.y-arc(u)*unit*9
-    ctx.translate(x,y);ctx.rotate(u*6);ctx.fillStyle='#ffe090';ctx.beginPath()
-    for(let i=0;i<10;i++) {
-      const r=(i%2 ? 0.55 : 1.35)*unit, a=i*Math.PI/5
-      if(i)ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);else ctx.moveTo(r,0)
-    }
-    ctx.fill();ctx.restore();return
-  }
-  if (key==='flight' && air>0 && air<1) {
-    for (const side of [-1,1]) {
-      const x=actor.x+side*actor.w*0.12, y=foot-altitude
-      const flame=unit*(1.4+0.7*Math.sin(now/34+side))
-      ctx.fillStyle='#ff8a54'
-      ctx.beginPath(); ctx.moveTo(x-unit*0.46,y-unit);ctx.lineTo(x+unit*0.46,y-unit);ctx.lineTo(x-direction*unit*0.32,y+flame);ctx.fill()
-      ctx.fillStyle='#ffef99'
-      ctx.fillRect(x-unit*0.15,y-unit*0.34,unit*0.3,flame*0.65)
+  if (motion.thrust || motion.boost) {
+    for (const side of [-1, 1]) {
+      const x = body.x + side * body.w * 0.15
+      const y = body.foot - 2
+      const flame = size * (1.7 + Math.sin(now / 32 + side) * 0.6)
+      ctx.fillStyle = '#ff865b'
+      ctx.beginPath()
+      ctx.moveTo(x - size * 0.46, y)
+      ctx.lineTo(x + size * 0.46, y)
+      ctx.lineTo(x - motion.tilt * 10, y + flame)
+      ctx.fill()
+      ctx.fillStyle = '#fff4aa'
+      ctx.fillRect(x - size * 0.13, y, size * 0.26, flame * 0.61)
     }
   }
-  if (key==='dash' && air>0 && air<1) {
-    ctx.strokeStyle='#f3e8bb';ctx.lineWidth=unit*0.22
-    for(let i=0;i<3;i++){
-      const x=actor.x-direction*actor.w*0.3, y=actor.y+unit*(i-1)
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-direction*unit*(3+i),y);ctx.stroke()
+  if (motion.key === 'dash') {
+    ctx.strokeStyle = '#fff0be'
+    ctx.lineWidth = Math.max(1, size / 4)
+    ctx.beginPath()
+    for (let i = 0; i < 3; i++) {
+      const x = body.x - motion.direction * body.w * 0.33
+      const y = body.foot - body.h * 0.54 + size * i
+      ctx.moveTo(x, y)
+      ctx.lineTo(x - motion.direction * size * (3 + i), y)
     }
+    ctx.stroke()
   }
-  if(t>0.84){
-    const impact=(t-0.84)/0.16
-    ctx.globalAlpha=1-impact;ctx.fillStyle='#eed9ae'
-    for(const side of [-1,1])for(let i=1;i<=3;i++)
-      ctx.fillRect(actor.x+side*unit*(1+i*impact),foot-unit*Math.sin(impact*Math.PI)*i/2,unit*0.35,unit*0.35)
+  if (motion.key === 'toss') {
+    const t = clamp(motion.elapsed / 1300, 0, 1)
+    drawStar(ctx, body.x + motion.direction * size * (2 + 13 * t), body.foot - body.h * 0.63 - 36 * 4 * t * (1 - t), size, 1 - t * 0.75)
+  }
+  if (motion.key === 'nap' && motion.tilt > 1.4) {
+    ctx.fillStyle = '#f9f0ff'
+    ctx.font = 'bold 12px system-ui'
+    ctx.fillText('z Z', body.x + body.w * 0.39, body.foot - 10 - Math.sin(now / 220) * 4)
   }
   ctx.restore()
 }

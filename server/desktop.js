@@ -1,6 +1,7 @@
 import { macInstallation, launchMac } from './mac-desktop.js'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile, mkdtemp, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -19,13 +20,28 @@ export function validPayload(data) {
       number(c.size, 1, 200) && image(c.sprite) && Array.isArray(c.strides) && c.strides.length <= 2 && c.strides.every(image))
 }
 
+function windowsShell() {
+  return path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+}
+
+async function windowsLayout(includeIcons) {
+  const script = fileURLToPath(new URL('../native/DesktopLayout.ps1', import.meta.url))
+  try {
+    const source = await readFile(script, 'utf8')
+    const args = ['-NoProfile', '-NonInteractive', '-Command', '& {\n' + source + '\n}' + (includeIcons ? ' -IncludeIcons' : '')]
+    const { stdout } = await run(windowsShell(), args, { windowsHide:true,timeout:8500 })
+    return JSON.parse(stdout.trim())
+  } catch {
+    return null
+  }
+}
+
 async function livelyInstallation() {
   if (process.platform === 'darwin') return macInstallation()
   if (process.platform !== 'win32') throw new Error('Open the studio locally on your Mac or on Windows with Lively Wallpaper running.')
   let executable
   try {
-    const ps = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
-    const {stdout} = await run(ps,['-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-Process -Name Lively -ErrorAction SilentlyContinue | Select-Object -First 1).Path"],{windowsHide:true,timeout:7000})
+    const {stdout} = await run(windowsShell(),['-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-Process -Name Lively -ErrorAction SilentlyContinue | Select-Object -First 1).Path"],{windowsHide:true,timeout:7000})
     executable = stdout.trim()
   } catch { /* Report the same instruction when the process is unavailable. */ }
   if (!executable || path.basename(executable).toLowerCase() !== 'lively.exe') throw new Error('Start Lively Wallpaper on this PC, then try again.')
@@ -42,12 +58,14 @@ async function livelyInstallation() {
     if (store && library.toLowerCase().startsWith((local+'\\Lively Wallpaper\\').toLowerCase())) library=path.join(storeLocal,path.relative(local,library))
     if (!(await stat(path.join(library,'wallpapers'))).isDirectory()) throw new Error()
   } catch { throw new Error('Open Lively and finish its library setup, then try again.') }
-  return {executable,library}
+  return {executable,library,layout:windowsLayout}
 }
 
 export async function installWallpaper(payload, installation, command = run) {
   const player = await readFile(new URL('../.generated/player.js',import.meta.url),'utf8')
-  const files = wallpaperFiles(payload.project,payload.title,player)
+  const desktopLayout = await installation.layout?.(payload.project.desktopIcons !== false)
+  const project = { ...payload.project, desktopLayout: desktopLayout || undefined }
+  const files = wallpaperFiles(project,payload.title,player)
   files['thumbnail.jpg'] = Buffer.from(payload.thumbnail.split(',')[1],'base64')
   const hash = createHash('sha256').update(files['index.html']).update(files['LivelyInfo.json']).digest('hex').slice(0,24)
   const mac = installation.platform === 'darwin'
