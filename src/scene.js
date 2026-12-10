@@ -4,7 +4,7 @@ import { projectThemes, visibleImage } from './settings.js'
 import { clamp, terrain } from './terrain.js'
 import { nearestIcon, stepBody } from './physics.js'
 
-const FRAME_MS = 1000 / 30
+const FRAME_MS = 1000 / 120
 
 function loadImage(src) {
   const image = new Image()
